@@ -121,6 +121,16 @@ impl ProjectRepository for PgProjectRepository<'_> {
         Ok(found.into_iter().next())
     }
 
+    async fn every(&mut self) -> Result<Vec<Project>, CoreError> {
+        self.select(Selection {
+            person: "",
+            everyone: true,
+            project: None,
+            team: None,
+        })
+        .await
+    }
+
     async fn of_team(&mut self, team: &Identifier) -> Result<Vec<Project>, CoreError> {
         self.select(Selection {
             person: "",

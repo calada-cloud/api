@@ -1,4 +1,5 @@
 pub mod ports;
+pub mod reading;
 
 use calada_common::CoreError;
 use serde::{Deserialize, Serialize};

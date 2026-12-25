@@ -39,6 +39,7 @@ pub fn check(method: &Method, path: &str, status: StatusCode, body: &Value) {
 }
 
 fn operation_path(path: &str) -> &'static Value {
+    let path = path.split('?').next().unwrap();
     let matches = |template: &str| {
         let (template, path) = (template.split('/'), path.split('/'));
         template.clone().count() == path.clone().count()
