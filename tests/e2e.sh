@@ -45,21 +45,29 @@ forward() { # forward <service> <local port>:<port>
   curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "http://localhost:${2%%:*}/health/live"
 }
 
+download() { # download <file> <url>: kubectl does not retry
+  curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o "$work/$1" "$2"
+}
+
+source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
+download cnpg.yaml "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$cnpg/cnpg-$cnpg.yaml" & cnpg_file=$!
+download postgres.yaml "$source/contract/postgres.yaml" & contract_file=$!
+download granit.yaml "$source/deploy/granit.yaml" & all $! $cnpg_file $contract_file
+
 image calada-api:dev "${API_IMAGE:-}" . & api=$!
 image granit:dev "${GRANIT_IMAGE:-}" "https://github.com/calada-cloud/granit.git#$granit" & all $! $api
 k3d image import calada-api:dev granit:dev --cluster "$k3d"
 if docker run --rm --entrypoint sh calada-api:dev -c true 2>/dev/null; then echo "FAIL the image has a shell"; exit 1; fi
 echo "ok   the image has no shell"
 
-source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
-kubectl apply --server-side -f "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$cnpg/cnpg-$cnpg.yaml"
-kubectl apply -f "$source/contract/postgres.yaml"
+kubectl apply --server-side -f "$work/cnpg.yaml"
+kubectl apply -f "$work/postgres.yaml"
 kubectl create namespace calada
 kubectl -n calada create configmap create-ferriskey --from-file=deploy/postgres/create-ferriskey.sql
 kubectl apply -f tests/e2e/dependencies.yaml
 kubectl wait --for condition=Established --timeout 60s crd postgreses.calada.cloud
 kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout 180s
-kubectl apply -f "$source/deploy/granit.yaml"
+kubectl apply -f "$work/granit.yaml"
 kubectl -n calada rollout status deploy/ferriskey --timeout 180s
 
 forward ferriskey 14210:3333
