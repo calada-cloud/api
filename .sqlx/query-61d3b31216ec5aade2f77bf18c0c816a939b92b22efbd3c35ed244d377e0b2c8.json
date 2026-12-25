@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,\n                   c.storage_mib, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
+  "query": "\n            SELECT c.id, c.action, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,\n                   c.storage_mib, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
   "describe": {
     "columns": [
       {
@@ -10,66 +10,71 @@
       },
       {
         "ordinal": 1,
-        "name": "actor_id",
+        "name": "action",
         "type_info": "Text"
       },
       {
         "ordinal": 2,
-        "name": "actor_name",
+        "name": "actor_id",
         "type_info": "Text"
       },
       {
         "ordinal": 3,
-        "name": "team_id",
+        "name": "actor_name",
         "type_info": "Text"
       },
       {
         "ordinal": 4,
-        "name": "team_name",
+        "name": "team_id",
         "type_info": "Text"
       },
       {
         "ordinal": 5,
-        "name": "organization_id",
+        "name": "team_name",
         "type_info": "Text"
       },
       {
         "ordinal": 6,
-        "name": "organization_name",
+        "name": "organization_id",
         "type_info": "Text"
       },
       {
         "ordinal": 7,
-        "name": "project_id",
+        "name": "organization_name",
         "type_info": "Text"
       },
       {
         "ordinal": 8,
-        "name": "project_name",
+        "name": "project_id",
         "type_info": "Text"
       },
       {
         "ordinal": 9,
-        "name": "service_name",
+        "name": "project_name",
         "type_info": "Text"
       },
       {
         "ordinal": 10,
+        "name": "service_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
         "name": "cpu_millicores",
         "type_info": "Int8"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "memory_mib",
         "type_info": "Int8"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "storage_mib",
         "type_info": "Int8"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "changes",
         "type_info": "Jsonb"
       }
@@ -87,6 +92,7 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       false,
@@ -94,5 +100,5 @@
       false
     ]
   },
-  "hash": "6ceeeff81b7279fb89e6d54669db79fe2ed18945fa876a947099dcd1f1000c9f"
+  "hash": "61d3b31216ec5aade2f77bf18c0c816a939b92b22efbd3c35ed244d377e0b2c8"
 }

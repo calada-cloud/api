@@ -445,7 +445,7 @@ async fn a_malformed_database_names_every_field_to_correct() {
         wrong["copies"] = json!(6);
         wrong["backupSettings"] = json!({"schedule": "daily", "retentionDays": 0});
         wrong["retainDays"] = json!(91);
-        wrong["restoreFrom"] = json!({"name": "a-db"});
+        wrong["restoreFrom"] = json!({"name": "A-db"});
         let mut unknown = small("a-db");
         unknown["access"] = json!([]);
         let mut nested = small("a-db");
@@ -458,7 +458,7 @@ async fn a_malformed_database_names_every_field_to_correct() {
             (
                 wrong,
                 vec![
-                    "/restoreFrom",
+                    "/restoreFrom/name",
                     "/name",
                     "/version",
                     "/resources/cpu",

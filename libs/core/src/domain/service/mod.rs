@@ -137,6 +137,13 @@ pub struct CreateDatabase {
     pub copies: i64,
     pub backup_settings: BackupSettings,
     pub retain_days: i64,
+    pub restore_from: Option<RestoreFrom>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreFrom {
+    pub name: Identifier,
+    pub at: Option<Timestamp>,
 }
 
 /// What to replace. `None` does not change.
@@ -211,6 +218,13 @@ impl CreateDatabase {
             access: None,
         };
         changes.extend(whole.requested());
+        if let Some(source) = &self.restore_from {
+            changes.push(Change::set("/restoreFrom/name", source.name.as_str()));
+            let at = source
+                .at
+                .map(|at| Change::set("/restoreFrom/at", at.to_string()));
+            changes.extend(at);
+        }
         changes
     }
 }

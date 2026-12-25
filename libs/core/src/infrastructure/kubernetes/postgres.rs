@@ -13,8 +13,8 @@ use crate::domain::{
     resources::{ResourceKind, Resources},
     service::{
         Access, AccessList, AccessState, Availability, Backup, BackupSettings, CreateDatabase,
-        CreationMark, Database, DatabasePatch, Endpoint, LastRequest, RefusalReason, RestoredFrom,
-        Usage,
+        CreationMark, Database, DatabasePatch, Endpoint, LastRequest, RefusalReason, RestoreFrom,
+        RestoredFrom, Usage,
     },
 };
 
@@ -171,7 +171,12 @@ impl PostgresStatus {
             Said::No(reason) => LastRequest::Refused(match reason {
                 "VersionNotSupported" => RefusalReason::VersionNotAvailable,
                 "UpgradeNotSupported" => RefusalReason::UpgradeNotAvailable,
-                "RestoreNotSupported" => RefusalReason::RestoreNotAvailable,
+                "RestoreNotSupported"
+                | "RestoreSourceNotFound"
+                | "NoBackupToRestore"
+                | "RestoreVersionMismatch"
+                | "RestoreStorageUnavailable"
+                | "RestoreWouldOverwrite" => RefusalReason::RestoreNotAvailable,
                 "NameTaken" => RefusalReason::NameTaken,
                 _ => RefusalReason::RefusedByPlatform,
             }),
@@ -221,7 +226,7 @@ impl Postgres {
             deletion: DeletionSpec {
                 retain_days: database.retain_days,
             },
-            restore_from: None,
+            restore_from: database.restore_from.as_ref().map(RestoreFromSpec::from),
             access: Vec::new(),
         };
         let mut postgres = Self::new(database.name.as_str(), spec);
@@ -318,6 +323,15 @@ impl From<&Resources> for ResourcesSpec {
             cpu: amount(ResourceKind::Cpu),
             memory: amount(ResourceKind::Memory),
             storage: amount(ResourceKind::Storage),
+        }
+    }
+}
+
+impl From<&RestoreFrom> for RestoreFromSpec {
+    fn from(source: &RestoreFrom) -> Self {
+        Self {
+            name: source.name.to_string(),
+            at: source.at.map(Time),
         }
     }
 }
@@ -451,6 +465,26 @@ mod tests {
             ),
             (
                 refused("RestoreNotSupported"),
+                LastRequest::Refused(RefusalReason::RestoreNotAvailable),
+            ),
+            (
+                refused("RestoreSourceNotFound"),
+                LastRequest::Refused(RefusalReason::RestoreNotAvailable),
+            ),
+            (
+                refused("NoBackupToRestore"),
+                LastRequest::Refused(RefusalReason::RestoreNotAvailable),
+            ),
+            (
+                refused("RestoreVersionMismatch"),
+                LastRequest::Refused(RefusalReason::RestoreNotAvailable),
+            ),
+            (
+                refused("RestoreStorageUnavailable"),
+                LastRequest::Refused(RefusalReason::RestoreNotAvailable),
+            ),
+            (
+                refused("RestoreWouldOverwrite"),
                 LastRequest::Refused(RefusalReason::RestoreNotAvailable),
             ),
             (

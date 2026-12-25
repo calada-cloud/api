@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 

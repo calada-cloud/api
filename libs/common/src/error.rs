@@ -50,6 +50,9 @@ pub enum CoreError {
     #[error("storage cannot shrink")]
     StorageShrink,
 
+    #[error("{0}")]
+    BackupMissing(String),
+
     #[error("unavailable: {0}")]
     Unavailable(String),
 
@@ -68,6 +71,7 @@ pub enum ErrorCode {
     QuotaExceeded,
     MaximumExceeded,
     StorageShrink,
+    BackupMissing,
     LimitBelowUsage,
     CapacityExceeded,
     Internal,
@@ -165,6 +169,7 @@ impl CoreError {
             Self::QuotaExceeded { .. } => ErrorCode::QuotaExceeded,
             Self::MaximumExceeded { .. } => ErrorCode::MaximumExceeded,
             Self::StorageShrink => ErrorCode::StorageShrink,
+            Self::BackupMissing(_) => ErrorCode::BackupMissing,
             Self::LimitBelowUsage { .. } => ErrorCode::LimitBelowUsage,
             Self::CapacityExceeded { .. } => ErrorCode::CapacityExceeded,
             Self::Unavailable(_) => ErrorCode::Unavailable,
@@ -188,7 +193,8 @@ impl CoreError {
             | Self::QuotaExceeded { message, .. }
             | Self::MaximumExceeded { message, .. }
             | Self::LimitBelowUsage { message, .. }
-            | Self::CapacityExceeded { message, .. } => message.clone().into(),
+            | Self::CapacityExceeded { message, .. }
+            | Self::BackupMissing(message) => message.clone().into(),
             Self::StorageShrink => "Storage can grow but never shrink.".into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),

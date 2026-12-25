@@ -1,6 +1,10 @@
 use axum::{Extension, Json, extract::State, http::StatusCode};
 use calada_common::CoreError;
-use calada_core::domain::{identifier::Identifier, person::Caller, service::CreateDatabase};
+use calada_core::domain::{
+    identifier::Identifier,
+    person::Caller,
+    service::{CreateDatabase, RestoreFrom},
+};
 use calada_handlers::{
     ApiError, ApiErrorResponse, AppState,
     body::{Body, Problems},
@@ -55,10 +59,28 @@ pub struct BackupSettingsRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 #[schema(as = RestoreFrom)]
-#[allow(dead_code)]
 pub struct RestoreFromRequest {
     name: String,
     at: Option<String>,
+}
+
+impl RestoreFromRequest {
+    fn read(self, problems: &mut Problems) -> Option<RestoreFrom> {
+        let name = problems.check("/restoreFrom/name", Identifier::try_from(self.name));
+        let at = self.at.map(|at| {
+            let moment = at
+                .parse()
+                .map_err(|_| "Use a moment such as \"2026-12-24T03:30:00Z\".");
+            problems.check("/restoreFrom/at", moment)
+        });
+        Some(RestoreFrom {
+            name: name?,
+            at: match at {
+                Some(at) => Some(at?),
+                None => None,
+            },
+        })
+    }
 }
 
 fn one_copy() -> i64 {
@@ -84,10 +106,9 @@ impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
 
     fn try_from(request: CreateDatabaseRequest) -> Result<Self, Self::Error> {
         let mut problems = Problems::default();
-        if request.restore_from.is_some() {
-            let refusal: Result<(), _> = Err("Restoring a backup is not available yet.");
-            problems.check("/restoreFrom", refusal);
-        }
+        let restore_from = request
+            .restore_from
+            .map(|source| source.read(&mut problems));
         let backup = request.backup_settings;
         let name = problems.check("/name", Identifier::try_from(request.name));
         let version = problems.check("/version", version(request.version));
@@ -110,6 +131,10 @@ impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
                 copies: copies?,
                 backup_settings: backup_settings?,
                 retain_days: retain_days?,
+                restore_from: match restore_from {
+                    Some(source) => Some(source?),
+                    None => None,
+                },
             })
         };
         read().ok_or_else(|| CoreError::Internal("a problem was not reported".into()))
@@ -130,7 +155,7 @@ impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Viewers do not create services", body = ApiErrorResponse),
         (status = 404, description = "The project does not exist, or the caller is not in its team", body = ApiErrorResponse),
-        (status = 409, description = "The name is taken, or the quota or the maximum is exceeded", body = ApiErrorResponse),
+        (status = 409, description = "The name is taken, or the quota or the maximum is exceeded, or there is no backup to restore", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]

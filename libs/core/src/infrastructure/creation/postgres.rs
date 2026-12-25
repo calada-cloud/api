@@ -22,6 +22,7 @@ pub struct PgCreationRepository<'tx> {
 
 struct CreationRow {
     id: Uuid,
+    action: String,
     actor_id: String,
     actor_name: String,
     team_id: String,
@@ -46,9 +47,10 @@ impl TryFrom<CreationRow> for PendingCreation {
             memory_mib: row.memory_mib,
             storage_mib: row.storage_mib,
         };
+        let restored = row.action == AuditAction::ServiceRestore.as_str();
         let database = row
             .service_name
-            .map(|name| pending_database(name, total))
+            .map(|name| pending_database(name, total, restored))
             .transpose()?;
         Ok(Self {
             id: row.id,
@@ -74,10 +76,15 @@ impl TryFrom<CreationRow> for PendingCreation {
     }
 }
 
-fn pending_database(name: String, total: Resources) -> Result<PendingDatabase, CoreError> {
+fn pending_database(
+    name: String,
+    total: Resources,
+    restored: bool,
+) -> Result<PendingDatabase, CoreError> {
     Ok(PendingDatabase {
         name: Identifier::try_from(name).map_err(invalid_row)?,
         total,
+        restored,
     })
 }
 
@@ -86,10 +93,7 @@ impl CreationRepository for PgCreationRepository<'_> {
         let mut tx = self.tx.lock().await;
         let changes = serde_json::to_value(&creation.changes).map_err(invalid_row)?;
         let database = creation.database.as_ref();
-        let action = match database {
-            None => AuditAction::ProjectCreate,
-            Some(_) => AuditAction::ServiceCreate,
-        };
+        let action = creation.action();
         let total = database.map(|database| database.total).unwrap_or_default();
         sqlx::query!(
             r#"
@@ -138,7 +142,8 @@ impl CreationRepository for PgCreationRepository<'_> {
         let mut tx = self.tx.lock().await;
         sqlx::query!(
             r#"
-            SELECT project_id, service_name AS "service_name!", cpu_millicores, memory_mib, storage_mib
+            SELECT action, project_id, service_name AS "service_name!", cpu_millicores, memory_mib,
+                   storage_mib
             FROM provisioning.pending_creations
             WHERE team_id = $1 AND service_name IS NOT NULL
             "#,
@@ -155,7 +160,9 @@ impl CreationRepository for PgCreationRepository<'_> {
                 memory_mib: row.memory_mib,
                 storage_mib: row.storage_mib,
             };
-            Ok((project, pending_database(row.service_name, total)?))
+            let restored = row.action == AuditAction::ServiceRestore.as_str();
+            let database = pending_database(row.service_name, total, restored)?;
+            Ok((project, database))
         })
         .collect()
     }
@@ -165,7 +172,7 @@ impl CreationRepository for PgCreationRepository<'_> {
         sqlx::query_as!(
             CreationRow,
             r#"
-            SELECT c.id, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,
+            SELECT c.id, c.action, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,
                    o.id AS organization_id, o.name AS organization_name,
                    c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,
                    c.storage_mib, c.changes
