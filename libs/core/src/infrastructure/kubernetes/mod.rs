@@ -1,5 +1,6 @@
 mod databases;
 mod error;
+mod machines;
 mod namespaces;
 mod postgres;
 mod project_spaces;

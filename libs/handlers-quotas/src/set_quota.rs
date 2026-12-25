@@ -1,0 +1,83 @@
+use axum::{Extension, Json, extract::State};
+use calada_common::CoreError;
+use calada_core::domain::{
+    person::Caller,
+    resources::{ResourceKind, Resources},
+};
+use calada_handlers::{
+    ApiError, ApiErrorResponse, AppState,
+    body::{Body, Problems},
+    to_the_end,
+};
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+use crate::{QuotaPath, identifier, response::QuotaResponse};
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetQuotaRequest {
+    limit: LimitRequest,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = ResourcesTotal)]
+pub struct LimitRequest {
+    cpu: String,
+    memory: String,
+    storage: String,
+}
+
+impl TryFrom<LimitRequest> for Resources {
+    type Error = CoreError;
+
+    fn try_from(limit: LimitRequest) -> Result<Self, Self::Error> {
+        let mut problems = Problems::default();
+        let cpu = problems.check("/limit/cpu", ResourceKind::Cpu.parse(&limit.cpu));
+        let memory = problems.check("/limit/memory", ResourceKind::Memory.parse(&limit.memory));
+        let storage = problems.check(
+            "/limit/storage",
+            ResourceKind::Storage.parse(&limit.storage),
+        );
+        problems.into_result()?;
+        let limit = || {
+            Some(Self {
+                cpu_millicores: cpu?,
+                memory_mib: memory?,
+                storage_mib: storage?,
+            })
+        };
+        limit().ok_or_else(|| CoreError::Internal("a problem was not reported".into()))
+    }
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/teams/{team}/quota",
+    operation_id = "setQuota",
+    tag = crate::TAG,
+    params(("team" = String, Path)),
+    security(("bearer" = [])),
+    request_body = SetQuotaRequest,
+    responses(
+        (status = 200, description = "The new quota", body = QuotaResponse),
+        (status = 400, description = "A field is missing, unknown or malformed", body = ApiErrorResponse),
+        (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
+        (status = 403, description = "Only the infra team changes quotas", body = ApiErrorResponse),
+        (status = 404, description = "The team does not exist, or the caller is not in it", body = ApiErrorResponse),
+        (status = 409, description = "The team uses more, or the platform has not enough left", body = ApiErrorResponse),
+        (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
+    )
+)]
+pub async fn handler(
+    QuotaPath { team }: QuotaPath,
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Body(request): Body<SetQuotaRequest>,
+) -> Result<Json<QuotaResponse>, ApiError> {
+    let team = identifier(team)?;
+    let limit = Resources::try_from(request.limit)?;
+    let change = async move { state.usecase.set_quota(&caller, &team, limit).await };
+    Ok(Json(to_the_end(change).await?.into()))
+}

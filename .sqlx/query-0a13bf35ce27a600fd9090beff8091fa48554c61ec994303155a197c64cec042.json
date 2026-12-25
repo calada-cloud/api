@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT cpu_millicores, memory_mib, storage_mib\n            FROM quotas.limits WHERE team_id = $1 FOR UPDATE\n            ",
+  "query": "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.limits",
   "describe": {
     "columns": [
       {
@@ -20,9 +20,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -30,5 +28,5 @@
       false
     ]
   },
-  "hash": "1a85a7c72b1175bdcaa113434136f525f8ae668e86a7d7ef5f1c11a3e652c0b7"
+  "hash": "0a13bf35ce27a600fd9090beff8091fa48554c61ec994303155a197c64cec042"
 }

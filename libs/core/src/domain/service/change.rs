@@ -236,10 +236,10 @@ where
             action: attempt.action,
             outcome: AuditOutcome::of(&result),
             team: &project.team,
-            project: &ProjectRef {
+            project: Some(&ProjectRef {
                 id: project.id.clone(),
                 name: project.name.clone(),
-            },
+            }),
             database: Some(attempt.name),
             beneficiary: attempt.beneficiary,
             changes: &attempt.changes,

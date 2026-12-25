@@ -4,6 +4,7 @@ pub mod creation;
 pub mod directory;
 pub mod identifier;
 pub mod person;
+pub mod platform;
 pub mod project;
 pub mod quota;
 pub mod resources;

@@ -4,7 +4,7 @@ use calada_macros::repository;
 use crate::{
     domain::{
         identifier::Identifier,
-        quota::{TeamLimits, ports::QuotaRepository},
+        quota::{Rule, RuleMode, TeamLimits, ports::QuotaRepository},
         resources::{RESOURCE_KINDS, Resources},
     },
     infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
@@ -15,50 +15,131 @@ pub struct PgQuotaRepository<'tx> {
     tx: SharedTx<'tx>,
 }
 
-impl QuotaRepository for PgQuotaRepository<'_> {
-    async fn lock(&mut self, team: &Identifier) -> Result<TeamLimits, CoreError> {
+impl PgQuotaRepository<'_> {
+    async fn wait_at_most_5_seconds(&mut self) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
         sqlx::query!("SET LOCAL lock_timeout = '5s'")
             .execute(&mut ***tx)
             .await
+            .map(|_| ())
+            .map_err(map_sqlx_error)
+    }
+}
+
+impl QuotaRepository for PgQuotaRepository<'_> {
+    async fn lock(&mut self, team: &Identifier) -> Result<TeamLimits, CoreError> {
+        self.wait_at_most_5_seconds().await?;
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "SELECT 1 AS locked FROM quotas.limits WHERE team_id = $1 FOR UPDATE",
+            team.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        drop(tx);
+        Ok(TeamLimits {
+            quota: self.limit(team).await?,
+            database_maximum: self.rule(team).await?.applied_maximum(),
+        })
+    }
+
+    async fn lock_every_limit(&mut self) -> Result<Resources, CoreError> {
+        self.wait_at_most_5_seconds().await?;
+        let mut tx = self.tx.lock().await;
+        // The creations lock the row of their team, which this mode lets them do.
+        sqlx::query!("LOCK TABLE quotas.limits IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut ***tx)
+            .await
             .map_err(map_sqlx_error)?;
-        let limits = sqlx::query!(
-            r#"
-            SELECT cpu_millicores, memory_mib, storage_mib
-            FROM quotas.limits WHERE team_id = $1 FOR UPDATE
-            "#,
+        let every = sqlx::query_as!(
+            Resources,
+            "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.limits"
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(every
+            .into_iter()
+            .fold(Resources::default(), Resources::plus))
+    }
+
+    async fn limit(&mut self, team: &Identifier) -> Result<Resources, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_as!(
+            Resources,
+            "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.limits WHERE team_id = $1",
             team.as_str(),
         )
         .fetch_optional(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?
-        .ok_or_else(|| invalid_row(format!("the team {team} has no quota")))?;
+        .ok_or_else(|| invalid_row(format!("the team {team} has no quota")))
+    }
+
+    async fn set_limit(&mut self, team: &Identifier, limit: Resources) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO quotas.limits (team_id, cpu_millicores, memory_mib, storage_mib)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (team_id) DO UPDATE SET cpu_millicores = excluded.cpu_millicores,
+                memory_mib = excluded.memory_mib, storage_mib = excluded.storage_mib
+            "#,
+            team.as_str(),
+            limit.cpu_millicores,
+            limit.memory_mib,
+            limit.storage_mib,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn rule(&mut self, team: &Identifier) -> Result<Rule, CoreError> {
+        let mut tx = self.tx.lock().await;
         let rule = sqlx::query!(
             r#"
-            SELECT maximum_resource, maximum_amount FROM quotas.rules
-            WHERE team_id = $1 AND service_kind = 'database' AND mode = 'limited'
+            SELECT mode, maximum_resource, maximum_amount FROM quotas.rules
+            WHERE team_id = $1 AND service_kind = 'database'
             "#,
             team.as_str(),
         )
         .fetch_optional(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
-        let database_maximum = rule
-            .map(|rule| {
-                RESOURCE_KINDS
-                    .into_iter()
-                    .find(|kind| kind.as_str() == rule.maximum_resource)
-                    .map(|kind| (kind, rule.maximum_amount))
-                    .ok_or_else(|| invalid_row(rule.maximum_resource))
-            })
-            .transpose()?;
-        Ok(TeamLimits {
-            quota: Resources {
-                cpu_millicores: limits.cpu_millicores,
-                memory_mib: limits.memory_mib,
-                storage_mib: limits.storage_mib,
-            },
-            database_maximum,
+        let Some(rule) = rule else {
+            return Ok(Rule::default());
+        };
+        let kind = RESOURCE_KINDS
+            .into_iter()
+            .find(|kind| kind.as_str() == rule.maximum_resource)
+            .ok_or_else(|| invalid_row(rule.maximum_resource))?;
+        Ok(Rule {
+            mode: RuleMode::try_from(rule.mode.as_str()).map_err(invalid_row)?,
+            maximum: (kind, rule.maximum_amount),
         })
+    }
+
+    async fn set_rule(&mut self, team: &Identifier, rule: Rule) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        let (kind, amount) = rule.maximum;
+        sqlx::query!(
+            r#"
+            INSERT INTO quotas.rules (team_id, service_kind, mode, maximum_resource, maximum_amount)
+            VALUES ($1, 'database', $2, $3, $4)
+            ON CONFLICT (team_id, service_kind) DO UPDATE SET mode = excluded.mode,
+                maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
+            "#,
+            team.as_str(),
+            rule.mode.as_str(),
+            kind.as_str(),
+            amount,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
     }
 }

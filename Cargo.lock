@@ -351,6 +351,7 @@ dependencies = [
  "calada-handlers-catalog",
  "calada-handlers-identity",
  "calada-handlers-projects",
+ "calada-handlers-quotas",
  "calada-handlers-services",
  "clap",
  "dotenvy",
@@ -466,6 +467,19 @@ dependencies = [
 
 [[package]]
 name = "calada-handlers-projects"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-common",
+ "calada-core",
+ "calada-handlers",
+ "serde",
+ "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-quotas"
 version = "0.1.0"
 dependencies = [
  "axum",
