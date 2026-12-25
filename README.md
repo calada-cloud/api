@@ -81,7 +81,7 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 - a Secret `calada-api` with `DATABASE_URL`;
 - a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`.
 
-`calada-api migrate` runs before each start. The service account can read and create namespaces and `postgreses`, in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete them, and cannot read secrets.
+`calada-api migrate` runs before each start. The service account can read and create namespaces, and read, create, change and delete `postgreses`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
 
 ## Layout
 
