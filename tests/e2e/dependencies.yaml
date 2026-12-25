@@ -1,0 +1,80 @@
+# What the API needs, for the test only: a PostgreSQL without a volume and a FerrisKey without
+# encryption keys.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: calada
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: calada
+spec:
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18.2
+          env:
+            - { name: POSTGRES_USER, value: calada }
+            - { name: POSTGRES_PASSWORD, value: calada }
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, calada, -d, ferriskey] }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+      volumes:
+        - name: init
+          configMap: { name: create-ferriskey }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ferriskey
+  namespace: calada
+spec:
+  selector: { app: ferriskey }
+  ports: [{ port: 3333 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ferriskey
+  namespace: calada
+spec:
+  selector:
+    matchLabels: { app: ferriskey }
+  template:
+    metadata:
+      labels: { app: ferriskey }
+    spec:
+      # Kubernetes would set FERRISKEY_PORT and others from the Service.
+      enableServiceLinks: false
+      initContainers:
+        - name: migrations
+          image: ghcr.io/ferriskey/ferriskey-api:0.12.1
+          command: [sqlx, migrate, run, --source, /usr/local/src/ferriskey/migrations]
+          env:
+            - { name: DATABASE_URL, value: "postgresql://calada:calada@postgres/ferriskey" }
+      containers:
+        - name: ferriskey
+          image: ghcr.io/ferriskey/ferriskey-api:0.12.1
+          env:
+            - { name: ALLOWED_ORIGINS, value: "http://localhost:5173" }
+            - { name: WEBAPP_URL, value: "http://localhost:4211" }
+            - { name: DATABASE_HOST, value: postgres }
+            - { name: DATABASE_NAME, value: ferriskey }
+            - { name: DATABASE_USER, value: calada }
+            - { name: DATABASE_PASSWORD, value: calada }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 3333 }
+            periodSeconds: 2

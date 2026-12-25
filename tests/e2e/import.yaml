@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: import
+  namespace: calada
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: import
+          image: calada-api:dev
+          args: [import, /etc/calada/teams.yaml]
+          envFrom:
+            - secretRef: { name: calada-api }
+          volumeMounts:
+            - { name: teams, mountPath: /etc/calada }
+      volumes:
+        - name: teams
+          configMap: { name: teams }

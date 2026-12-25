@@ -1,0 +1,101 @@
+# Needs a Secret `calada-api` with DATABASE_URL, and a ConfigMap `calada-api` with AUTH_ISSUER,
+# INFRA_TEAM and ALLOWED_ORIGINS, in the namespace `calada`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: calada
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: calada-api
+  namespace: calada
+---
+# The API cannot change or delete anything, and cannot read Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: calada-api
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create]
+  - apiGroups: [calada.cloud]
+    resources: [postgreses]
+    verbs: [get, list, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: calada-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: calada-api
+subjects:
+  - kind: ServiceAccount
+    name: calada-api
+    namespace: calada
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: calada-api
+  namespace: calada
+spec:
+  selector:
+    app.kubernetes.io/name: calada-api
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calada-api
+  namespace: calada
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: calada-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: calada-api
+    spec:
+      serviceAccountName: calada-api
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: calada-api:dev
+          args: [migrate]
+          envFrom:
+            - secretRef: { name: calada-api }
+          resources: &resources
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: calada-api
+          image: calada-api:dev
+          args: [serve]
+          env:
+            - { name: LOG_JSON, value: "true" }
+          envFrom:
+            - configMapRef: { name: calada-api }
+            - secretRef: { name: calada-api }
+          ports:
+            - { name: http, containerPort: 4200 }
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+          resources: *resources
+          securityContext: *restricted
