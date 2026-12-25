@@ -40,6 +40,8 @@ tags:
     description: Who can use a service.
   - name: deleted services
     description: Services that were deleted, as long as their data exists.
+  - name: organizations
+    description: A group of teams, with its own quota and members.
   - name: teams
     description: Who works together, and with which role.
   - name: quotas
@@ -576,6 +578,33 @@ paths:
         default:
           $ref: '#/components/responses/Failure'
 
+  /organizations:
+    get:
+      operationId: listOrganizations
+      tags: [organizations]
+      summary: List the organizations of the person
+      description: The infra team gets every organization.
+      responses:
+        '200':
+          description: The organizations, sorted by name. Empty when nobody has added the person yet.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Organization'
+              example:
+                items:
+                  - {id: exemple, name: Exemple, role: owner}
+                  - {id: exemple-labo, name: Exemple Labo, role: member}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Failure'
   /teams:
     get:
       operationId: listTeams
@@ -1849,15 +1878,34 @@ components:
           $ref: '#/components/schemas/Identifier'
         name:
           $ref: '#/components/schemas/DisplayName'
-    Organization:
+    OrganizationRef:
       type: object
-      description: A group of teams, for display only. It gives no right.
       required: [id, name]
       properties:
         id:
           $ref: '#/components/schemas/Identifier'
         name:
           $ref: '#/components/schemas/DisplayName'
+    OrganizationRole:
+      type: string
+      enum: [owner, member]
+      description: |
+        `owner` manages the members, the teams and their quotas, `member` only looks.
+    OwnOrganizationRole:
+      description: The role of the person who asks. `null` for the infra team, outside its own organizations.
+      oneOf:
+        - $ref: '#/components/schemas/OrganizationRole'
+        - type: 'null'
+    Organization:
+      type: object
+      required: [id, name, role]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        role:
+          $ref: '#/components/schemas/OwnOrganizationRole'
     Project:
       type: object
       required: [id, name, team, organization, role]
@@ -1869,7 +1917,7 @@ components:
         team:
           $ref: '#/components/schemas/TeamRef'
         organization:
-          $ref: '#/components/schemas/Organization'
+          $ref: '#/components/schemas/OrganizationRef'
         role:
           description: The role of the person in the team. `null` for the infra team, outside its own teams.
           oneOf:
@@ -1902,7 +1950,7 @@ components:
         name:
           $ref: '#/components/schemas/DisplayName'
         organization:
-          $ref: '#/components/schemas/Organization'
+          $ref: '#/components/schemas/OrganizationRef'
         projects:
           type: array
           items:
