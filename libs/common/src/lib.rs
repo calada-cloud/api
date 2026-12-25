@@ -1,10 +1,3 @@
-use thiserror::Error;
+mod error;
 
-#[derive(Debug, Error)]
-pub enum CoreError {
-    #[error("unavailable: {0}")]
-    Unavailable(String),
-
-    #[error("internal error: {0}")]
-    Internal(String),
-}
+pub use error::{CoreError, ErrorCode, ErrorDetails, FieldProblem, TakenBy};

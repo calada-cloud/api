@@ -1,7 +1,9 @@
 use anyhow::Context;
 use axum::{Json, Router, http::HeaderValue, middleware, routing::get};
 use calada_handlers::{AppState, auth::authenticate, errors, health};
+use calada_handlers_catalog as catalog;
 use calada_handlers_identity as identity;
+use calada_handlers_projects as projects;
 use tower_http::{
     cors::{AllowHeaders, AllowMethods, CorsLayer},
     trace::{DefaultOnResponse, TraceLayer},
@@ -21,8 +23,10 @@ pub fn router(state: AppState, allowed_origins: &[String]) -> anyhow::Result<Rou
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
-    let signed_in =
-        identity::router().route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
+    let signed_in = identity::router()
+        .merge(catalog::router())
+        .merge(projects::router())
+        .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
 
     Ok(Router::new()
         .merge(health::router())
@@ -62,6 +66,7 @@ mod tests {
     use calada_core::{
         CaladaUseCase,
         domain::person::{InfraTeam, PersonId},
+        testing::FakeCluster,
     };
     use serde_json::{Value, json};
     use sqlx::postgres::PgPoolOptions;
@@ -79,7 +84,11 @@ mod tests {
         let marc = PersonId::try_from("marc".to_owned()).unwrap();
         router(
             AppState {
-                usecase: CaladaUseCase::new(pool, InfraTeam::from_iter([marc])),
+                usecase: CaladaUseCase::new(
+                    pool,
+                    FakeCluster::default().platform(),
+                    InfraTeam::from_iter([marc]),
+                ),
                 verifier: FerrisKeyVerifier::new(issuer, AUDIENCE, KeyRefresh::default()).unwrap(),
             },
             &[],

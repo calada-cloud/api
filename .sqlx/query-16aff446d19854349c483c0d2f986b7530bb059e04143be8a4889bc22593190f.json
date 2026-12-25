@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO quotas.rules (team_id, service_kind, mode, maximum_resource, maximum_amount)\n                VALUES ($1, 'database', 'limited', $2, $3)\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "16aff446d19854349c483c0d2f986b7530bb059e04143be8a4889bc22593190f"
+}

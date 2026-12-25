@@ -1,3 +1,7 @@
+mod audit;
+mod directory;
+mod project;
+
 use std::sync::Arc;
 
 use calada_common::CoreError;
@@ -5,19 +9,22 @@ use sqlx::PgPool;
 
 use crate::{
     domain::person::{Caller, InfraTeam, Person},
-    infrastructure::postgres,
+    infrastructure::{kubernetes::KubernetesPlatform, postgres},
 };
+pub use directory::ImportUseCase;
 
 #[derive(Clone)]
 pub struct CaladaUseCase {
     pool: PgPool,
+    platform: KubernetesPlatform,
     infra: Arc<InfraTeam>,
 }
 
 impl CaladaUseCase {
-    pub fn new(pool: PgPool, infra: InfraTeam) -> Self {
+    pub fn new(pool: PgPool, platform: KubernetesPlatform, infra: InfraTeam) -> Self {
         Self {
             pool,
+            platform,
             infra: Arc::new(infra),
         }
     }

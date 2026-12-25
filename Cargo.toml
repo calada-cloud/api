@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/api", "libs/args", "libs/auth", "libs/common", "libs/core", "libs/handlers", "libs/handlers-identity"]
+members = ["apps/*", "libs/*"]
 resolver = "3"
 
 [workspace.package]
@@ -18,16 +18,25 @@ base64 = "0.22.1"
 clap = { version = "4.6.1", features = ["env", "derive"] }
 dotenvy = "0.15.7"
 jsonwebtoken = { version = "10.3.0", features = ["aws_lc_rs"] }
+futures = "0.3"
+hyper-util = { version = "0.1", features = ["client-legacy"] }
+k8s-openapi = { version = "0.29", features = ["latest"] }
+kube = "5.3"
+quote = "1"
 reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
+serde_path_to_error = "0.1.20"
+serde_yaml_ng = "0.10"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "macros", "json"] }
+syn = { version = "2", features = ["full"] }
 thiserror = "2.0.18"
 tokio = { version = "1.52.1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6.8", features = ["cors", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+unicode-normalization = "0.1.25"
 utoipa = { version = "5.4.0", features = ["chrono", "uuid"] }
 utoipa-scalar = { version = "0.3.0", features = ["axum"] }
 uuid = { version = "1.19.0", features = ["serde", "v4", "v7"] }
@@ -37,7 +46,10 @@ calada-auth = { path = "libs/auth" }
 calada-common = { path = "libs/common" }
 calada-core = { path = "libs/core" }
 calada-handlers = { path = "libs/handlers" }
+calada-handlers-catalog = { path = "libs/handlers-catalog" }
 calada-handlers-identity = { path = "libs/handlers-identity" }
+calada-handlers-projects = { path = "libs/handlers-projects" }
+calada-macros = { path = "libs/macros" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

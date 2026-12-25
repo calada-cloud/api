@@ -1,4 +1,5 @@
 mod error;
+mod tx;
 
 use std::{str::FromStr, time::Duration};
 
@@ -9,6 +10,7 @@ use sqlx::{
 };
 
 pub use error::map_sqlx_error;
+pub use tx::{SharedTx, with_tx};
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -26,6 +28,11 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, CoreErro
         .connect_with(options)
         .await
         .map_err(map_sqlx_error)
+}
+
+/// A row that breaks a rule of the domain although the schema accepts it.
+pub(crate) fn invalid_row(error: impl std::fmt::Display) -> CoreError {
+    CoreError::Internal(format!("invalid row: {error}"))
 }
 
 pub async fn ping(pool: &PgPool) -> Result<(), CoreError> {

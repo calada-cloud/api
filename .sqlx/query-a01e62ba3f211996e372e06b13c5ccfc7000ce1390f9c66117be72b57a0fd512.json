@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO directory.people (id, name) SELECT * FROM unnest($1::text[], $2::text[])\n            ON CONFLICT (id) DO UPDATE SET name = excluded.name\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a01e62ba3f211996e372e06b13c5ccfc7000ce1390f9c66117be72b57a0fd512"
+}

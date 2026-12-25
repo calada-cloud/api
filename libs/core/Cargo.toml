@@ -6,15 +6,28 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+testing = ["dep:axum", "sqlx/migrate"]
+
 [dependencies]
+axum = { workspace = true, optional = true }
 calada-common.workspace = true
+calada-macros.workspace = true
+hyper-util.workspace = true
+k8s-openapi.workspace = true
+kube.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+calada-core = { path = ".", features = ["testing"] }
 tokio.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true
