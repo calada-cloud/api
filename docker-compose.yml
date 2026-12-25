@@ -11,11 +11,45 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5452}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./deploy/postgres/create-ferriskey.sql:/docker-entrypoint-initdb.d/create-ferriskey.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U calada -d calada"]
       interval: 2s
       retries: 15
       timeout: 5s
+
+  ferriskey-migrations:
+    image: ghcr.io/ferriskey/ferriskey-api:0.12.1
+    entrypoint: ["sqlx"]
+    command: ["migrate", "run", "--source", "/usr/local/src/ferriskey/migrations"]
+    environment:
+      DATABASE_URL: postgresql://calada:calada@postgres/ferriskey
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ferriskey:
+    image: ghcr.io/ferriskey/ferriskey-api:0.12.1
+    environment:
+      ALLOWED_ORIGINS: http://localhost:5173
+      WEBAPP_URL: http://localhost:4211
+      DATABASE_HOST: postgres
+      DATABASE_NAME: ferriskey
+      DATABASE_USER: calada
+      DATABASE_PASSWORD: calada
+    ports:
+      - "127.0.0.1:${FERRISKEY_PORT:-4210}:3333"
+    depends_on:
+      ferriskey-migrations:
+        condition: service_completed_successfully
+
+  ferriskey-webapp:
+    image: ghcr.io/ferriskey/ferriskey-webapp:0.12.1
+    environment:
+      API_URL: http://localhost:${FERRISKEY_PORT:-4210}
+    ports:
+      - "127.0.0.1:${FERRISKEY_WEBAPP_PORT:-4211}:80"
 
 volumes:
   pgdata:
