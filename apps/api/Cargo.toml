@@ -10,8 +10,10 @@ publish.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 calada-args.workspace = true
+calada-auth.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
+calada-handlers-identity.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
 tokio.workspace = true
@@ -22,6 +24,7 @@ utoipa.workspace = true
 utoipa-scalar.workspace = true
 
 [dev-dependencies]
+calada-auth = { workspace = true, features = ["testing"] }
 serde_json.workspace = true
 sqlx.workspace = true
 tower.workspace = true

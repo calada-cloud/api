@@ -1,6 +1,6 @@
 use std::fmt;
 
-use clap::Args;
+use clap::{Args, builder::NonEmptyStringValueParser};
 
 #[derive(Debug, Clone, Args)]
 pub struct ServerArgs {
@@ -39,6 +39,26 @@ impl fmt::Debug for DatabaseArgs {
             .field("max_connections", &self.max_connections)
             .finish()
     }
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct AuthArgs {
+    /// The FerrisKey realm, exactly as it appears in the `iss` claim
+    #[arg(long = "auth-issuer", env = "AUTH_ISSUER", value_parser = NonEmptyStringValueParser::new())]
+    pub issuer: String,
+
+    /// What the `aud` claim must contain
+    #[arg(
+        long = "auth-audience",
+        env = "AUTH_AUDIENCE",
+        default_value = "calada-api",
+        value_parser = NonEmptyStringValueParser::new()
+    )]
+    pub audience: String,
+
+    /// The `sub` claims of the infra team, separated by commas
+    #[arg(long = "infra-team", env = "INFRA_TEAM", value_delimiter = ',')]
+    pub infra_team: Vec<String>,
 }
 
 #[derive(Debug, Clone, Args)]
