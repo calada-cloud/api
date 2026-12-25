@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT mode, maximum_resource, maximum_amount FROM quotas.rules\n            WHERE team_id = $1 AND service_kind = 'database'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "maximum_resource",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "maximum_amount",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a4d14a6c4de9bc2714d22fac1c17e063795d729300d5f9850d189970b72afa55"
+}

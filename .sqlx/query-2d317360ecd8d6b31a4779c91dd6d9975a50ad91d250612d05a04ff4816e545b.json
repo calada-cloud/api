@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM platform.memory_history WHERE at <= to_timestamp($1::bigint)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d317360ecd8d6b31a4779c91dd6d9975a50ad91d250612d05a04ff4816e545b"
+}

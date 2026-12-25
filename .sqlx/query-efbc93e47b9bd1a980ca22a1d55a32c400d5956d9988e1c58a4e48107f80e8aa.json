@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO platform.memory_history (at, used_mib) VALUES (to_timestamp($1::bigint), $2)\n            ON CONFLICT (at) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "efbc93e47b9bd1a980ca22a1d55a32c400d5956d9988e1c58a4e48107f80e8aa"
+}

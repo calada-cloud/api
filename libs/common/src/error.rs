@@ -35,6 +35,18 @@ pub enum CoreError {
         requested: OneResource,
     },
 
+    #[error("{message}")]
+    LimitBelowUsage {
+        message: String,
+        used: Box<ResourcesTotal>,
+    },
+
+    #[error("{message}")]
+    CapacityExceeded {
+        message: String,
+        shortage: Box<CapacityShortage>,
+    },
+
     #[error("storage cannot shrink")]
     StorageShrink,
 
@@ -56,6 +68,8 @@ pub enum ErrorCode {
     QuotaExceeded,
     MaximumExceeded,
     StorageShrink,
+    LimitBelowUsage,
+    CapacityExceeded,
     Internal,
     Unavailable,
 }
@@ -94,6 +108,21 @@ pub struct ErrorDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub requested: Option<OneResource>,
+    /// What the team uses
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub used: Option<ResourcesTotal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub capacity: Option<CapacityShortage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct CapacityShortage {
+    /// What the platform has not given to any team yet
+    pub available: ResourcesTotal,
+    pub requested: ResourcesTotal,
+    pub missing: ResourcesTotal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -136,6 +165,8 @@ impl CoreError {
             Self::QuotaExceeded { .. } => ErrorCode::QuotaExceeded,
             Self::MaximumExceeded { .. } => ErrorCode::MaximumExceeded,
             Self::StorageShrink => ErrorCode::StorageShrink,
+            Self::LimitBelowUsage { .. } => ErrorCode::LimitBelowUsage,
+            Self::CapacityExceeded { .. } => ErrorCode::CapacityExceeded,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
@@ -155,7 +186,9 @@ impl CoreError {
             Self::NotFound | Self::Hidden => "Nothing was found here.".into(),
             Self::NameTaken(_, message)
             | Self::QuotaExceeded { message, .. }
-            | Self::MaximumExceeded { message, .. } => message.clone().into(),
+            | Self::MaximumExceeded { message, .. }
+            | Self::LimitBelowUsage { message, .. }
+            | Self::CapacityExceeded { message, .. } => message.clone().into(),
             Self::StorageShrink => "Storage can grow but never shrink.".into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),
@@ -181,6 +214,14 @@ impl CoreError {
             } => ErrorDetails {
                 maximum: Some(maximum.clone()),
                 requested: Some(requested.clone()),
+                ..ErrorDetails::default()
+            },
+            Self::LimitBelowUsage { used, .. } => ErrorDetails {
+                used: Some(used.as_ref().clone()),
+                ..ErrorDetails::default()
+            },
+            Self::CapacityExceeded { shortage, .. } => ErrorDetails {
+                capacity: Some(shortage.as_ref().clone()),
                 ..ErrorDetails::default()
             },
             _ => ErrorDetails::default(),

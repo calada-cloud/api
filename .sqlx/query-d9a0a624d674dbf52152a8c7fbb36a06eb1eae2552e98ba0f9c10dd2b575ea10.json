@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.limits WHERE team_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cpu_millicores",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "memory_mib",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "storage_mib",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d9a0a624d674dbf52152a8c7fbb36a06eb1eae2552e98ba0f9c10dd2b575ea10"
+}

@@ -1,4 +1,5 @@
 pub mod ports;
+pub mod reading;
 
 use calada_common::CoreError;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,8 @@ pub enum AuditAction {
     ServiceDelete,
     AccessGrant,
     AccessRevoke,
+    QuotaUpdate,
+    RuleUpdate,
 }
 
 impl AuditAction {
@@ -29,6 +32,8 @@ impl AuditAction {
             Self::ServiceDelete => "service.delete",
             Self::AccessGrant => "access.grant",
             Self::AccessRevoke => "access.revoke",
+            Self::QuotaUpdate => "quota.update",
+            Self::RuleUpdate => "rule.update",
         }
     }
 }
@@ -91,7 +96,8 @@ pub struct AuditEntry<'a> {
     pub action: AuditAction,
     pub outcome: AuditOutcome,
     pub team: &'a Team,
-    pub project: &'a ProjectRef,
+    /// `None` when the change is about a team
+    pub project: Option<&'a ProjectRef>,
     pub database: Option<&'a Identifier>,
     pub beneficiary: Option<AuditedBeneficiary<'a>>,
     pub changes: &'a [Change],

@@ -1,8 +1,12 @@
 pub mod ports;
+pub mod rule;
+pub mod service;
 pub mod usage;
 
-use calada_common::{CoreError, OneResource, QuotaShortage, ResourcesTotal};
+use calada_common::{CapacityShortage, CoreError, OneResource, QuotaShortage, ResourcesTotal};
 
+pub use self::rule::{Rule, RuleChange, RuleMode};
+use self::usage::TeamUsage;
 use super::{
     resources::{RESOURCE_KINDS, ResourceKind, Resources},
     team::Team,
@@ -31,14 +35,12 @@ impl TeamLimits {
         if missing == Resources::default() {
             return Ok(());
         }
-        let lacks = RESOURCE_KINDS
-            .into_iter()
-            .filter(|kind| missing.get(*kind) > 0)
-            .map(|kind| format!("{} of {}", kind.format(missing.get(kind)), kind.as_str()))
-            .collect::<Vec<_>>()
-            .join(" and ");
         Err(CoreError::QuotaExceeded {
-            message: format!("The quota of the team {} lacks {lacks}.", team.name),
+            message: format!(
+                "The quota of the team {} lacks {}.",
+                team.name,
+                sentence(missing)
+            ),
             shortage: Box::new(QuotaShortage {
                 limit: total(self.quota),
                 used: total(used),
@@ -67,8 +69,56 @@ impl TeamLimits {
     }
 }
 
+pub struct TeamQuota {
+    pub team: Team,
+    pub limit: Resources,
+    pub usage: TeamUsage,
+}
+
+/// A limit that stays the same is accepted, even below what the team uses.
+fn check_usage(current: Resources, limit: Resources, used: Resources) -> Result<(), CoreError> {
+    let is_below = |kind: &ResourceKind| {
+        limit.get(*kind) != current.get(*kind) && limit.get(*kind) < used.get(*kind)
+    };
+    let mut below = RESOURCE_KINDS.into_iter().filter(is_below).peekable();
+    if below.peek().is_none() {
+        return Ok(());
+    }
+    let amounts = below.map(|kind| format!("{} of {}", kind.format(used.get(kind)), kind.as_str()));
+    let amounts = amounts.collect::<Vec<_>>().join(" and ");
+    Err(CoreError::LimitBelowUsage {
+        message: format!("The team already uses {amounts}."),
+        used: Box::new(total(used)),
+    })
+}
+
+/// `available` is what the platform has not given to any team.
+fn check_growth(added: Resources, available: Resources) -> Result<(), CoreError> {
+    let missing = added.minus(available);
+    if missing == Resources::default() {
+        return Ok(());
+    }
+    Err(CoreError::CapacityExceeded {
+        message: format!("The platform lacks {}.", sentence(missing)),
+        shortage: Box::new(CapacityShortage {
+            available: total(available),
+            requested: total(added),
+            missing: total(missing),
+        }),
+    })
+}
+
+fn sentence(resources: Resources) -> String {
+    RESOURCE_KINDS
+        .into_iter()
+        .filter(|kind| resources.get(*kind) > 0)
+        .map(|kind| format!("{} of {}", kind.format(resources.get(kind)), kind.as_str()))
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
 fn total(resources: Resources) -> ResourcesTotal {
-    let [cpu, memory, storage] = RESOURCE_KINDS.map(|kind| kind.format(resources.get(kind)));
+    let [cpu, memory, storage] = resources.formatted();
     ResourcesTotal {
         cpu,
         memory,
@@ -206,6 +256,37 @@ mod tests {
                 requested: OneResource::Memory("24Gi".into()),
             })
         );
+    }
+
+    #[test]
+    fn a_limit_goes_below_the_usage_only_if_it_does_not_change() {
+        let (current, used) = (resources(16, 16, 100), resources(4, 20, 50));
+        for (limit, fits) in [
+            (resources(16, 16, 100), true),
+            (resources(4, 16, 50), true),
+            (resources(16, 20, 100), true),
+            (resources(16, 18, 100), false),
+            (resources(3, 16, 100), false),
+        ] {
+            assert_eq!(check_usage(current, limit, used).is_ok(), fits, "{limit:?}");
+        }
+        let error = check_usage(current, resources(3, 8, 100), used).unwrap_err();
+        let message = "The team already uses 4 of cpu and 20Gi of memory.";
+        assert_eq!(error.public_message(), message);
+    }
+
+    #[test]
+    fn a_limit_grows_within_what_the_platform_has_left() {
+        assert_eq!(
+            check_growth(resources(0, 24, 0), resources(12, 24, 0)),
+            Ok(())
+        );
+        let error = check_growth(resources(0, 32, 0), resources(12, 24, 2048)).unwrap_err();
+        assert_eq!(error.public_message(), "The platform lacks 8Gi of memory.");
+        let shortage = error.details().capacity.unwrap();
+        assert_eq!(shortage.available, total(resources(12, 24, 2048)));
+        assert_eq!(shortage.requested, total(resources(0, 32, 0)));
+        assert_eq!(shortage.missing, total(resources(0, 8, 0)));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 mod error;
 
 pub use error::{
-    CoreError, ErrorCode, ErrorDetails, FieldProblem, OneResource, QuotaShortage, ResourcesTotal,
-    TakenBy,
+    CapacityShortage, CoreError, ErrorCode, ErrorDetails, FieldProblem, OneResource, QuotaShortage,
+    ResourcesTotal, TakenBy,
 };

@@ -32,6 +32,10 @@ impl Resources {
         }
     }
 
+    pub fn formatted(self) -> [String; 3] {
+        RESOURCE_KINDS.map(|kind| kind.format(self.get(kind)))
+    }
+
     pub fn times(self, copies: i64) -> Self {
         self.map(|amount| amount.saturating_mul(copies))
     }

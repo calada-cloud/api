@@ -76,6 +76,14 @@ pub fn may_create_projects(caller: &Caller, role: Option<Role>) -> Access {
     }
 }
 
+pub fn may_change_quotas(caller: &Caller, role: Option<Role>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(_) => Access::Forbidden,
+        None => Access::Hidden,
+    }
+}
+
 pub fn may_change_services(caller: &Caller, role: Option<Role>) -> Access {
     match role {
         _ if caller.infra => Access::Granted,
