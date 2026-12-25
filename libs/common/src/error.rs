@@ -22,6 +22,19 @@ pub enum CoreError {
     #[error("name taken by a {0:?}: {1}")]
     NameTaken(TakenBy, String),
 
+    #[error("{message}")]
+    QuotaExceeded {
+        message: String,
+        shortage: Box<QuotaShortage>,
+    },
+
+    #[error("{message}")]
+    MaximumExceeded {
+        message: String,
+        maximum: OneResource,
+        requested: OneResource,
+    },
+
     #[error("unavailable: {0}")]
     Unavailable(String),
 
@@ -37,6 +50,8 @@ pub enum ErrorCode {
     Forbidden,
     NotFound,
     NameTaken,
+    QuotaExceeded,
+    MaximumExceeded,
     Internal,
     Unavailable,
 }
@@ -45,6 +60,7 @@ pub enum ErrorCode {
 #[serde(rename_all = "snake_case")]
 pub enum TakenBy {
     Project,
+    Service,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -63,6 +79,40 @@ pub struct ErrorDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub taken_by: Option<TakenBy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub quota: Option<QuotaShortage>,
+    /// The most a service can use, all copies included
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub maximum: Option<OneResource>,
+    /// What the service would use, all copies included
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub requested: Option<OneResource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct QuotaShortage {
+    pub limit: ResourcesTotal,
+    pub used: ResourcesTotal,
+    pub requested: ResourcesTotal,
+    pub missing: ResourcesTotal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ResourcesTotal {
+    pub cpu: String,
+    pub memory: String,
+    pub storage: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OneResource {
+    Cpu(String),
+    Memory(String),
+    Storage(String),
 }
 
 impl CoreError {
@@ -79,6 +129,8 @@ impl CoreError {
             Self::Forbidden => ErrorCode::Forbidden,
             Self::NotFound | Self::Hidden => ErrorCode::NotFound,
             Self::NameTaken(..) => ErrorCode::NameTaken,
+            Self::QuotaExceeded { .. } => ErrorCode::QuotaExceeded,
+            Self::MaximumExceeded { .. } => ErrorCode::MaximumExceeded,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
@@ -96,7 +148,9 @@ impl CoreError {
             Self::InvalidRequest(_) => "The request is not valid.".into(),
             Self::Forbidden => "Your role does not allow this action.".into(),
             Self::NotFound | Self::Hidden => "Nothing was found here.".into(),
-            Self::NameTaken(_, message) => message.clone().into(),
+            Self::NameTaken(_, message)
+            | Self::QuotaExceeded { message, .. }
+            | Self::MaximumExceeded { message, .. } => message.clone().into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),
         }
@@ -110,6 +164,17 @@ impl CoreError {
             },
             Self::NameTaken(by, _) => ErrorDetails {
                 taken_by: Some(*by),
+                ..ErrorDetails::default()
+            },
+            Self::QuotaExceeded { shortage, .. } => ErrorDetails {
+                quota: Some(shortage.as_ref().clone()),
+                ..ErrorDetails::default()
+            },
+            Self::MaximumExceeded {
+                maximum, requested, ..
+            } => ErrorDetails {
+                maximum: Some(maximum.clone()),
+                requested: Some(requested.clone()),
                 ..ErrorDetails::default()
             },
             _ => ErrorDetails::default(),

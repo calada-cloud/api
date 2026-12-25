@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: projects only.** Of the contract, the API answers `GET /session`, `GET /catalog`, `GET /projects` and `POST /projects`. Services come next.
+> **Status: projects and databases can be created and read.** Nothing can be changed or deleted yet, and `restoreFrom` answers 400.
 
 ## Run
 
@@ -14,6 +14,7 @@ You need Docker, k3d, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli)
 cp .env.example .env
 docker compose up -d --wait
 k3d cluster create calada --kubeconfig-switch-context=false
+kubectl --context k3d-calada apply -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/postgres.yaml
 sqlx migrate run
 scripts/bootstrap-ferriskey.sh
 cargo run -p calada-api -- import my-teams.yaml
@@ -51,6 +52,12 @@ A creation is first written to `provisioning.pending_creations`, then sent to Ku
 
 Outside of a cluster, `KUBE_CONTEXT` is required: the API never uses the current context of kubectl.
 
+## Services
+
+A database is a `Postgres` resource in the namespace of its project. [granit](https://github.com/calada-cloud/granit) makes it run; without granit, a database stays `starting` or `unknown`. A `Postgres` applied with `kubectl` is listed and counted like the others, with `createdBy: null`.
+
+The API sums what the databases of a team ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the team while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
+
 ## Layout
 
 | Path | Content |
@@ -59,7 +66,7 @@ Outside of a cluster, `KUBE_CONTEXT` is required: the API never uses the current
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-identity`, `-catalog`, `-projects` | One file per operation of the contract |
+| `libs/handlers-identity`, `-catalog`, `-projects`, `-services` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |

@@ -14,6 +14,7 @@ axum = { workspace = true, optional = true }
 calada-common.workspace = true
 calada-macros.workspace = true
 hyper-util.workspace = true
+jiff.workspace = true
 k8s-openapi.workspace = true
 kube.workspace = true
 serde.workspace = true

@@ -4,12 +4,14 @@ use calada_macros::transactional;
 use super::CaladaUseCase;
 use crate::domain::{
     creation::{CreationOutcome, Decision, PendingCreation, ports::CreationRepository},
-    person::Caller,
+    identifier::Identifier,
+    person::{Caller, PersonId},
     project::{
         CreateProject, Project,
         ports::{ProjectRepository, ProjectSpaces},
         service::{ProjectService, ReservedProject, SettlementService},
     },
+    service::ports::Databases,
 };
 
 impl CaladaUseCase {
@@ -26,7 +28,7 @@ impl CaladaUseCase {
         let ReservedProject { creation, role } =
             self.reserve_project(caller, command).await?.into_result()?;
         let project = &creation.project;
-        let outcome = self.platform.create(&project.id, creation.id).await;
+        let outcome = ProjectSpaces::create(&self.platform, &project.id, creation.id).await;
         self.settle(&creation, outcome).await?.into_result()?;
         Ok(Project {
             id: creation.project.id,
@@ -39,13 +41,36 @@ impl CaladaUseCase {
 
     /// Finishes the creations that a crash or an outage interrupted.
     pub async fn settle_abandoned_creations(&self) -> Result<(), CoreError> {
+        let mut result = Ok(());
         for creation in self.abandoned_creations().await? {
-            let project = &creation.project.id;
-            let outcome = self.platform.outcome(project, creation.id).await?;
-            tracing::info!(%project, id = %creation.id, ?outcome, "settling an interrupted creation");
-            self.settle(&creation, outcome).await?;
+            // One creation that cannot be settled must not hold the others.
+            if let Err(error) = self.settle_abandoned(&creation).await {
+                tracing::warn!(id = %creation.id, %error, "a creation is not settled yet");
+                result = Err(error);
+            }
         }
-        Ok(())
+        result
+    }
+
+    async fn settle_abandoned(&self, creation: &PendingCreation) -> Result<(), CoreError> {
+        let outcome = match &creation.database {
+            None => {
+                let platform = &self.platform;
+                ProjectSpaces::outcome(platform, &creation.project.id, creation.id).await?
+            }
+            Some(database) => {
+                let project = self
+                    .project(&creation.project.id, &creation.actor.id)
+                    .await?;
+                let project = project.ok_or(CoreError::NotFound)?;
+                let platform = &self.platform;
+                let outcome =
+                    Databases::outcome(platform, &project, &database.name, creation.id).await?;
+                outcome.split().0
+            }
+        };
+        tracing::info!(id = %creation.id, ?outcome, "settling an interrupted creation");
+        self.settle(creation, outcome).await.map(|_| ())
     }
 
     #[transactional(team, project, creation, audit)]
@@ -65,7 +90,7 @@ impl CaladaUseCase {
     }
 
     #[transactional(project, creation, audit)]
-    async fn settle(
+    pub(super) async fn settle(
         &self,
         creation: &PendingCreation,
         outcome: CreationOutcome,
@@ -77,6 +102,15 @@ impl CaladaUseCase {
         }
         .settle(creation, outcome)
         .await
+    }
+
+    #[transactional(project)]
+    pub(super) async fn project(
+        &self,
+        project: &Identifier,
+        person: &PersonId,
+    ) -> Result<Option<Project>, CoreError> {
+        project_repository.find(project, person).await
     }
 
     #[transactional(creation)]

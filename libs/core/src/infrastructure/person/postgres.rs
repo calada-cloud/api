@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use calada_common::CoreError;
 use calada_macros::repository;
 
@@ -26,5 +28,16 @@ impl PersonRepository for PgPersonRepository<'_> {
         .await
         .map(|_| ())
         .map_err(map_sqlx_error)
+    }
+    async fn names(&mut self, ids: &[String]) -> Result<HashMap<String, String>, CoreError> {
+        let mut tx = self.tx.lock().await;
+        let people = sqlx::query!(
+            "SELECT id, name FROM directory.people WHERE id = ANY ($1)",
+            ids
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(people.into_iter().map(|row| (row.id, row.name)).collect())
     }
 }

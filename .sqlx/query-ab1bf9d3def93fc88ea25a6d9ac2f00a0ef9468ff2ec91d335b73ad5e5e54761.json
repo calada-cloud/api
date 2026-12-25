@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT p.id, p.uid, p.name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name, m.role AS \"role?\"\n            FROM directory.projects p\n            JOIN directory.teams t ON t.id = p.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $1\n            WHERE $2 OR m.person_id IS NOT NULL\n            ORDER BY p.name COLLATE \"und-x-icu\", p.id\n            ",
+  "query": "\n            SELECT p.id, p.uid, p.name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name, m.role AS \"role?\"\n            FROM directory.projects p\n            JOIN directory.teams t ON t.id = p.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $1\n            WHERE ($2 OR m.person_id IS NOT NULL)\n              AND ($3::text IS NULL OR p.id = $3)\n              AND ($4::text IS NULL OR p.team_id = $4)\n            ORDER BY p.name COLLATE \"und-x-icu\", p.id\n            ",
   "describe": {
     "columns": [
       {
@@ -47,7 +47,9 @@
     "parameters": {
       "Left": [
         "Text",
-        "Bool"
+        "Bool",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
@@ -61,5 +63,5 @@
       false
     ]
   },
-  "hash": "c38300f43c692a254d455bbe2d94eac0219b8c9ae29924d5a272ab3ba85ffe3a"
+  "hash": "ab1bf9d3def93fc88ea25a6d9ac2f00a0ef9468ff2ec91d335b73ad5e5e54761"
 }

@@ -5,13 +5,25 @@ use super::Project;
 use crate::domain::{
     creation::{CreationOutcome, PendingCreation},
     identifier::Identifier,
-    person::Caller,
+    person::{Caller, PersonId},
 };
 
 pub trait ProjectRepository: Send {
     fn list(
         &mut self,
         caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
+
+    /// Whether the person can see it is said by its role.
+    fn find(
+        &mut self,
+        project: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<Option<Project>, CoreError>> + Send;
+
+    fn of_team(
+        &mut self,
+        team: &Identifier,
     ) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
 
     fn exists(

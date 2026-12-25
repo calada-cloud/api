@@ -3,7 +3,10 @@ use calada_macros::repository;
 use serde_json::json;
 
 use crate::{
-    domain::audit::{AuditEntry, AuditOutcome, ports::AuditRepository},
+    domain::{
+        audit::{AuditEntry, AuditOutcome, ports::AuditRepository},
+        identifier::Identifier,
+    },
     infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
 };
 
@@ -27,8 +30,9 @@ impl AuditRepository for PgAuditRepository<'_> {
             r#"
             INSERT INTO audit.entries
                 (id, actor_id, actor_name, action, outcome, team_id, team_name, project_id, project_name,
-                 changes, error)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 changes, error, service_kind, service_name)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12)
             "#,
             entry.id,
             entry.actor.id.as_str(),
@@ -41,6 +45,7 @@ impl AuditRepository for PgAuditRepository<'_> {
             entry.project.name,
             changes,
             error,
+            entry.database.map(Identifier::as_str),
         )
         .execute(&mut ***tx)
         .await

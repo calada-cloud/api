@@ -3,7 +3,13 @@ pub mod ports;
 use calada_common::CoreError;
 use uuid::Uuid;
 
-use super::{audit::Change, identifier::Identifier, person::Person, team::Team};
+use super::{
+    audit::{AuditAction, AuditEntry, AuditOutcome, Change},
+    identifier::Identifier,
+    person::Person,
+    resources::Resources,
+    team::Team,
+};
 
 /// Written before Kubernetes is asked, and removed with the audit entry once the outcome is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +18,34 @@ pub struct PendingCreation {
     pub actor: Person,
     pub team: Team,
     pub project: ProjectRef,
+    /// `None` when the project itself is created
+    pub database: Option<PendingDatabase>,
     pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDatabase {
+    pub name: Identifier,
+    /// All copies included
+    pub total: Resources,
+}
+
+impl PendingCreation {
+    pub fn audit_entry(&self, outcome: AuditOutcome) -> AuditEntry<'_> {
+        AuditEntry {
+            id: self.id,
+            actor: &self.actor,
+            action: match self.database {
+                None => AuditAction::ProjectCreate,
+                Some(_) => AuditAction::ServiceCreate,
+            },
+            outcome,
+            team: &self.team,
+            project: &self.project,
+            database: self.database.as_ref().map(|database| &database.name),
+            changes: &self.changes,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +55,8 @@ pub struct ProjectRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreationOutcome {
-    Created,
+pub enum CreationOutcome<T = ()> {
+    Created(T),
     Taken,
     NotCreated(CoreError),
     /// The answer was lost: the creation may still happen.
@@ -42,6 +75,18 @@ impl<T> Decision<T> {
         match self {
             Self::Allowed(value) => Ok(value),
             Self::Refused(refusal) => Err(refusal),
+        }
+    }
+}
+
+impl<T> CreationOutcome<T> {
+    /// Separates what was created from what became of the creation.
+    pub fn split(self) -> (CreationOutcome, Option<T>) {
+        match self {
+            Self::Created(created) => (CreationOutcome::Created(()), Some(created)),
+            Self::Taken => (CreationOutcome::Taken, None),
+            Self::NotCreated(cause) => (CreationOutcome::NotCreated(cause), None),
+            Self::Unknown(cause) => (CreationOutcome::Unknown(cause), None),
         }
     }
 }

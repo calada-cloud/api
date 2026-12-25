@@ -2,6 +2,7 @@ mod audit;
 mod directory;
 mod person;
 mod project;
+mod service;
 
 use std::{collections::HashMap, sync::Arc};
 
