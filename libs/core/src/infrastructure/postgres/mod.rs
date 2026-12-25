@@ -1,4 +1,5 @@
 mod error;
+mod people;
 
 use std::{str::FromStr, time::Duration};
 
@@ -9,6 +10,7 @@ use sqlx::{
 };
 
 pub use error::map_sqlx_error;
+pub use people::save_person;
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(3);
 

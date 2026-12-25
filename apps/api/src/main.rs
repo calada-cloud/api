@@ -1,7 +1,5 @@
-mod openapi;
-mod router;
-
 use anyhow::Context;
+use calada_api::router;
 use calada_args::{AuthArgs, DatabaseArgs, LogArgs, ServerArgs};
 use calada_auth::{FerrisKeyVerifier, KeyRefresh};
 use calada_core::{

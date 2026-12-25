@@ -141,19 +141,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_session_tells_who_is_signed_in() {
-        let issuer = FakeIssuer::start().await;
-        for (subject, infra) in [("lea", false), ("marc", true)] {
-            let (status, body) = session(issuer.issuer(), &issuer.token(subject)).await;
-            assert_eq!(status, StatusCode::OK);
-            assert_eq!(
-                body,
-                json!({"person": {"id": subject, "name": "Léa Martin"}, "infra": infra})
-            );
-        }
-    }
-
-    #[tokio::test]
     async fn without_a_valid_token_nobody_is_signed_in() {
         let expected = json!({
             "code": "unauthenticated",
