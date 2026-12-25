@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use thiserror::Error;
 
-use super::{Directory, DirectoryTeam};
+use super::{Directory, DirectoryOrganization, DirectoryTeam};
 use crate::domain::{
     identifier::{DisplayName, Identifier},
     person::{Person, PersonId},
@@ -22,6 +22,8 @@ pub struct DirectoryFile {
 struct OrganizationEntry {
     id: String,
     name: String,
+    #[serde(default)]
+    members: Vec<MemberEntry>,
     teams: Vec<TeamEntry>,
 }
 
@@ -84,7 +86,8 @@ impl TryFrom<DirectoryFile> for Directory {
     type Error = InvalidDirectory;
 
     fn try_from(file: DirectoryFile) -> Result<Self, Self::Error> {
-        let mut organizations = HashSet::new();
+        let mut organizations = Vec::new();
+        let mut seen = HashSet::new();
         let mut known = HashSet::new();
         let mut teams = Vec::new();
         for entry in file.organizations {
@@ -93,9 +96,13 @@ impl TryFrom<DirectoryFile> for Directory {
                 id: at(&place, Identifier::try_from(entry.id))?,
                 name: display_name(&place, entry.name)?,
             };
-            if !organizations.insert(organization.id.clone()) {
+            if !seen.insert(organization.id.clone()) {
                 return at(&place, Err("it appears twice"));
             }
+            organizations.push(DirectoryOrganization {
+                organization: organization.clone(),
+                members: members_of(&place, entry.members)?,
+            });
             for team in entry.teams {
                 let place = format!("team {:?}", team.id);
                 let team = directory_team(&place, &organization, team)?;
@@ -105,18 +112,24 @@ impl TryFrom<DirectoryFile> for Directory {
                 teams.push(team);
             }
         }
-        Ok(Self { teams })
+        Ok(Self {
+            organizations,
+            teams,
+        })
     }
 }
 
-fn directory_team(
+fn members_of<R>(
     place: &str,
-    organization: &Organization,
-    entry: TeamEntry,
-) -> Result<DirectoryTeam, InvalidDirectory> {
+    entries: Vec<MemberEntry>,
+) -> Result<Vec<(Person, R)>, InvalidDirectory>
+where
+    R: TryFrom<String>,
+    R::Error: ToString,
+{
     let mut members = Vec::new();
     let mut people = HashSet::new();
-    for member in entry.members {
+    for member in entries {
         let place = format!("{place}, member {:?}", member.id);
         let person = Person {
             id: at(&place, PersonId::try_from(member.id))?,
@@ -125,8 +138,17 @@ fn directory_team(
         if !people.insert(person.id.clone()) {
             return at(&place, Err("the person appears twice"));
         }
-        members.push((person, at(&place, Role::try_from(member.role))?));
+        members.push((person, at(&place, R::try_from(member.role))?));
     }
+    Ok(members)
+}
+
+fn directory_team(
+    place: &str,
+    organization: &Organization,
+    entry: TeamEntry,
+) -> Result<DirectoryTeam, InvalidDirectory> {
+    let members = members_of::<Role>(place, entry.members)?;
     if !members.iter().any(|(_, role)| *role == Role::Owner) {
         return at(place, Err("it needs an owner"));
     }
@@ -177,6 +199,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::domain::organization::OrganizationRole;
 
     fn team(change: impl FnOnce(&mut Value)) -> Result<Directory, String> {
         let mut team = json!({
@@ -250,6 +273,58 @@ mod tests {
             let error = team(|team| *team.pointer_mut(path).unwrap() = value).unwrap_err();
             assert!(error.contains(expected), "{path}: {error}");
         }
+    }
+
+    fn organization(members: Value) -> Result<Directory, String> {
+        read(json!([{"id": "exemple", "name": "Exemple", "members": members, "teams": []}]))
+    }
+
+    #[test]
+    fn an_organization_has_members_with_a_role() {
+        let directory = organization(json!([
+            {"id": "karim", "name": "Karim Haddad", "role": "owner"},
+            {"id": "lea", "name": "Léa Martin", "role": "member"},
+        ]))
+        .unwrap();
+        let found = &directory.organizations[0];
+        assert_eq!(found.organization.id.as_str(), "exemple");
+        let roles = found
+            .members
+            .iter()
+            .map(|(person, role)| (person.id.as_str(), *role))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            roles,
+            [
+                ("karim", OrganizationRole::Owner),
+                ("lea", OrganizationRole::Member)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_members_of_an_organization_are_optional() {
+        let directory = read(json!([{"id": "a", "name": "A", "teams": []}])).unwrap();
+        assert_eq!(directory.organizations[0].members, []);
+    }
+
+    #[test]
+    fn an_organization_role_is_owner_or_member() {
+        let error = organization(json!([{"id": "lea", "name": "Léa", "role": "developer"}]));
+        assert_eq!(
+            error.unwrap_err(),
+            "organization \"exemple\", member \"lea\": the role is owner or member, not \"developer\""
+        );
+    }
+
+    #[test]
+    fn a_person_is_once_in_an_organization() {
+        let lea = json!({"id": "lea", "name": "Léa", "role": "member"});
+        let error = organization(json!([lea, lea])).unwrap_err();
+        assert_eq!(
+            error,
+            "organization \"exemple\", member \"lea\": the person appears twice"
+        );
     }
 
     #[test]

@@ -110,6 +110,18 @@ impl Platform {
         self.send(who, Method::DELETE, path, None).await
     }
 
+    pub async fn get_without_token(&self, path: &str) -> (StatusCode, Value) {
+        let request = Request::get(format!("/api/v1{path}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = serde_json::from_slice(&body).unwrap();
+        contract::check(&Method::GET, path, status, &body);
+        (status, body)
+    }
+
     pub async fn send(
         &self,
         who: &str,

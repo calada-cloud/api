@@ -9,6 +9,7 @@ pub mod domain {
     pub struct Creation;
     pub struct Directory;
     pub struct MemoryHistory;
+    pub struct Organization;
     pub struct Person;
     pub struct Project;
     pub struct Quota;

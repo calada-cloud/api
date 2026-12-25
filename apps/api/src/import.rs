@@ -27,6 +27,10 @@ pub async fn run(args: ImportArgs) -> anyhow::Result<()> {
         .await
         .context("connecting to postgres")?;
     ImportUseCase::new(pool).import(&directory).await?;
-    tracing::info!(teams = directory.teams.len(), "imported");
+    tracing::info!(
+        organizations = directory.organizations.len(),
+        teams = directory.teams.len(),
+        "imported"
+    );
     Ok(())
 }

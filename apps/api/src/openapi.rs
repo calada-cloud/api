@@ -5,6 +5,7 @@ use calada_handlers_audit::{
 };
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
+use calada_handlers_organizations::{self as organizations, list_organizations};
 use calada_handlers_platform::{self as platform, get_platform};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_quotas::{
@@ -27,6 +28,7 @@ use utoipa::{
         health::ready,
         get_session::handler,
         list_catalog::handler,
+        list_organizations::handler,
         list_projects::handler,
         create_project::handler,
         list_all_services::handler,
@@ -54,6 +56,7 @@ use utoipa::{
         (name = health::TAG, description = "Whether the API can serve requests"),
         (name = identity::TAG, description = "The person who is signed in"),
         (name = catalog::TAG, description = "What can be created"),
+        (name = organizations::TAG, description = "A group of teams, with its own quota and members"),
         (name = projects::TAG, description = "A project belongs to one team and contains services"),
         (name = services::TAG, description = "What runs in a project"),
         (name = services::ACCESS_TAG, description = "Who can use a service"),

@@ -5,6 +5,9 @@
 organizations:
   - id: exemple
     name: Exemple
+    # Optional: owner or member. The members of its teams are members of the organization.
+    members:
+      - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
     teams:
       - id: produit-web
         name: Produit web

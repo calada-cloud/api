@@ -16,6 +16,9 @@ impl ImportUseCase {
 
     #[transactional(directory)]
     pub async fn import(&self, directory: &Directory) -> Result<(), CoreError> {
+        for organization in &directory.organizations {
+            directory_repository.save_organization(organization).await?;
+        }
         for team in &directory.teams {
             directory_repository.save(team).await?;
         }

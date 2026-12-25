@@ -351,6 +351,7 @@ dependencies = [
  "calada-handlers-audit",
  "calada-handlers-catalog",
  "calada-handlers-identity",
+ "calada-handlers-organizations",
  "calada-handlers-platform",
  "calada-handlers-projects",
  "calada-handlers-quotas",
@@ -474,6 +475,18 @@ dependencies = [
 
 [[package]]
 name = "calada-handlers-identity"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-core",
+ "calada-handlers",
+ "serde",
+ "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-organizations"
 version = "0.1.0"
 dependencies = [
  "axum",

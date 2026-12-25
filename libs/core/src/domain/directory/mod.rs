@@ -2,15 +2,23 @@ pub mod file;
 pub mod ports;
 
 use super::{
+    organization::OrganizationRole,
     person::Person,
     resources::{ResourceKind, Resources},
-    team::{Role, Team},
+    team::{Organization, Role, Team},
 };
 
 /// Who works together, with which quota. An import adds and updates: it never removes anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Directory {
+    pub organizations: Vec<DirectoryOrganization>,
     pub teams: Vec<DirectoryTeam>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryOrganization {
+    pub organization: Organization,
+    pub members: Vec<(Person, OrganizationRole)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
