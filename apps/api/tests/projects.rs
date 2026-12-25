@@ -57,7 +57,7 @@ async fn an_owner_creates_a_project_and_the_team_sees_it() {
             platform.audit().await[0],
             json!({
                 "actor": "karim", "action": "project.create", "outcome": "allowed",
-                "team": "produit-web", "project": "boutique-ete", "service": null, "error": null,
+                "team": "produit-web", "project": "boutique-ete", "service": null, "beneficiary": null, "error": null,
                 "changes": [
                     {"path": "/team", "before": null, "after": "produit-web"},
                     {"path": "/name", "before": null, "after": "Boutique été"},
@@ -318,8 +318,11 @@ async fn an_audit_entry_is_erased_after_one_year_and_not_before() {
                    SELECT gen_random_uuid(), now() - make_interval(days => days), days::text, 'Karim', 'project.create', 'allowed'
                    FROM unnest(ARRAY[367, 364, 0]) AS days";
         sqlx::query(sql).execute(&platform.pool).await.unwrap();
-        let erased = platform.usecase.erase_expired_audit_entries().await.unwrap();
-        assert_eq!(erased, 1);
+        let (one, other) = tokio::join!(
+            platform.usecase.erase_expired_audit_entries(),
+            platform.usecase.erase_expired_audit_entries(),
+        );
+        assert_eq!(one.unwrap() + other.unwrap(), 1);
         let kept = platform.audit().await;
         assert_eq!([&kept[0]["actor"], &kept[1]["actor"]], ["364", "0"]);
     })

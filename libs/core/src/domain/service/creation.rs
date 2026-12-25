@@ -10,7 +10,7 @@ use crate::domain::{
     project::{Project, ports::ProjectRepository},
     quota::{ports::QuotaRepository, usage::TeamUsage},
     resources::Resources,
-    team::{Access, may_change_services},
+    team::may_change_services,
 };
 
 pub struct ReservedDatabase {
@@ -59,10 +59,9 @@ where
             }),
             changes: command.changes(),
         };
-        let decision = match may_change_services(caller, project.role) {
-            Access::Granted => self.reserve_resources(&project, command, &creation).await,
-            Access::Forbidden => Err(CoreError::Forbidden),
-            Access::Hidden => Err(CoreError::Hidden),
+        let decision = match may_change_services(caller, project.role).into_result() {
+            Ok(()) => self.reserve_resources(&project, command, &creation).await,
+            refusal => refusal,
         };
         let Err(error) = decision else {
             return Ok(Decision::Allowed(ReservedDatabase { creation, project }));

@@ -2,6 +2,7 @@ mod audit;
 mod creation;
 mod directory;
 pub mod kubernetes;
+pub mod memory_history;
 mod person;
 pub mod postgres;
 mod project;

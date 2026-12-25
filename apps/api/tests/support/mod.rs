@@ -102,6 +102,10 @@ impl Platform {
         self.send(who, Method::PATCH, path, Some(body)).await
     }
 
+    pub async fn put(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(who, Method::PUT, path, Some(body)).await
+    }
+
     pub async fn delete(&self, who: &str, path: &str) -> (StatusCode, Value) {
         self.send(who, Method::DELETE, path, None).await
     }
@@ -149,7 +153,8 @@ impl Platform {
     pub async fn audit(&self) -> Vec<Value> {
         let sql =
             "SELECT jsonb_build_object('actor', actor_id, 'action', action, 'outcome', outcome,
-                       'team', team_id, 'project', project_id, 'service', service_name, 'changes', changes, 'error', error)
+                       'team', team_id, 'project', project_id, 'service', service_name, 'changes', changes, 'error', error,
+                       'beneficiary', beneficiary_name)
                    FROM audit.entries ORDER BY at, id";
         sqlx::query_scalar(sql).fetch_all(&self.pool).await.unwrap()
     }

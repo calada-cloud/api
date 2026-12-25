@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -40,7 +40,15 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 
 ## Teams
 
-Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role.
+Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
+
+The infra team changes quotas and rules through the API. The limits of all the teams together cannot grow above what the online nodes offer (`status.allocatable`). For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
+
+## Platform
+
+The infra team sees each node with what it offers, and what the pods of the projects request on it. The storage is the size that the volumes of these pods ask for.
+
+At 00:00 UTC, `calada-api serve` records the memory that all the databases reserve, and keeps 30 days. If it is stopped at midnight, or Kubernetes does not answer in the next five minutes, the day is missing.
 
 `contract/calada.yaml` is a copy of the contract. The tests compare every answer of the API with it.
 
@@ -60,6 +68,12 @@ The API sums what the databases of a team ask for, copies included, and adds the
 
 A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. What happens to the data is up to granit.
 
+An access is one line of `spec.access` on the `Postgres` resource. It has no effect until the platform says so in `access.state`, and granit does not grant accesses yet.
+
+## Audit log
+
+Every change leaves one entry in `audit.entries`, whether it was made, refused or failed. The infra team reads the whole log. The members of a project read the changes that were made in it. An entry never changes: triggers refuse it. It is erased after one year.
+
 ## In a cluster
 
 [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`. It needs an image named `calada-api:dev`, which is not published yet, and two objects that it does not contain:
@@ -67,7 +81,7 @@ A change checks only what it adds: lowering a database is never refused, even in
 - a Secret `calada-api` with `DATABASE_URL`;
 - a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`.
 
-`calada-api migrate` runs before each start. The service account can read and create namespaces and `postgreses`, in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete them, and cannot read secrets.
+`calada-api migrate` runs before each start. The service account can read and create namespaces, and read, create, change and delete `postgreses`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
 
 ## Layout
 
@@ -77,13 +91,13 @@ A change checks only what it adds: lowering a database is never refused, even in
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-identity`, `-catalog`, `-projects`, `-services` | One file per operation of the contract |
+| `libs/handlers-audit`, `-identity`, `-catalog`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
 | `deploy` | Manifest of the API |
 | `tests/e2e.sh` | From an empty k3d cluster to a database that is online |
-| `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit` |
+| `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit`, `platform` |
 
 Services are not stored in the database: Kubernetes is the source of truth.
 

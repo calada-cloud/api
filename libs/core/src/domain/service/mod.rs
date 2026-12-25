@@ -1,3 +1,4 @@
+pub mod access;
 pub mod change;
 pub mod creation;
 pub mod ports;
@@ -7,6 +8,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
+use self::access::Beneficiary;
 use super::{
     audit::Change,
     identifier::Identifier,
@@ -145,6 +147,7 @@ pub struct DatabasePatch {
     pub copies: Option<i64>,
     pub backup_settings: Option<BackupSettings>,
     pub retain_days: Option<i64>,
+    pub access: Option<Vec<Access>>,
 }
 
 /// What makes a resource recognizable as the result of one creation.
@@ -152,6 +155,20 @@ pub struct DatabasePatch {
 pub struct CreationMark {
     pub id: Uuid,
     pub actor: PersonId,
+}
+
+impl Access {
+    pub fn new(beneficiary: &Beneficiary, role: &str) -> Self {
+        Self {
+            kind: beneficiary.kind().as_str().to_owned(),
+            id: beneficiary.id().to_owned(),
+            role: role.to_owned(),
+        }
+    }
+
+    pub fn is_of(&self, beneficiary: &Beneficiary) -> bool {
+        self.kind == beneficiary.kind().as_str() && self.id == beneficiary.id()
+    }
 }
 
 impl Database {
@@ -191,6 +208,7 @@ impl CreateDatabase {
             copies: Some(self.copies),
             backup_settings: Some(self.backup_settings.clone()),
             retain_days: Some(self.retain_days),
+            access: None,
         };
         changes.extend(whole.requested());
         changes
@@ -202,6 +220,7 @@ impl DatabasePatch {
         *self == Self::default()
     }
 
+    /// Without the accesses, which have their own audit entries.
     fn fields(&self) -> Vec<(&'static str, Value)> {
         let mut fields = Vec::new();
         fields.extend(self.resources.iter().flat_map(resource_fields));
@@ -234,7 +253,9 @@ impl DatabasePatch {
     }
 
     pub fn is_applied_to(&self, database: &Database) -> bool {
+        let access = self.access.as_ref();
         self.changes(database).is_empty()
+            && access.is_none_or(|items| *items == database.access.items)
     }
 }
 

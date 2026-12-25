@@ -35,6 +35,9 @@ struct Cluster {
     namespaces: BTreeMap<String, Value>,
     /// By namespace, then by name
     postgreses: BTreeMap<(String, String), Value>,
+    nodes: BTreeMap<String, Value>,
+    pods: Vec<Value>,
+    claims: Vec<Value>,
     failure: Option<Failure>,
 }
 
@@ -50,6 +53,9 @@ impl FakeCluster {
                 post(create_namespace).get(list_namespaces),
             )
             .route("/api/v1/namespaces/{name}", get(get_namespace))
+            .route("/api/v1/nodes", get(list_nodes))
+            .route("/api/v1/pods", get(list_pods))
+            .route("/api/v1/persistentvolumeclaims", get(list_claims))
             .route(
                 "/apis/calada.cloud/v1alpha1/postgreses",
                 get(list_all_postgreses),
@@ -85,6 +91,39 @@ impl FakeCluster {
 
     pub fn remove_namespace(&self, name: &str) {
         self.lock().namespaces.remove(name);
+    }
+
+    pub fn set_node(&self, name: &str, ready: bool, cpu: &str, memory: &str, storage: &str) {
+        let ready = if ready { "True" } else { "Unknown" };
+        let node = json!({
+            "metadata": {"name": name},
+            "status": {
+                "allocatable": {"cpu": cpu, "memory": memory, "ephemeral-storage": storage},
+                "conditions": [{"type": "Ready", "status": ready}],
+            },
+        });
+        self.lock().nodes.insert(name.to_owned(), node);
+    }
+
+    /// A pod with one container and one volume of 10Gi.
+    pub fn add_pod(&self, namespace: &str, node: &str, phase: &str, cpu: &str, memory: &str) {
+        let mut cluster = self.lock();
+        let name = format!("pod-{}", cluster.pods.len());
+        let volume = json!({"name": "data", "persistentVolumeClaim": {"claimName": name}});
+        let requests = json!({"cpu": cpu, "memory": memory});
+        cluster.pods.push(json!({
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {
+                "nodeName": node,
+                "containers": [{"name": "main", "resources": {"requests": requests}}],
+                "volumes": [volume],
+            },
+            "status": {"phase": phase},
+        }));
+        cluster.claims.push(json!({
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {"resources": {"requests": {"storage": "10Gi"}}},
+        }));
     }
 
     /// As `kubectl apply` would.
@@ -225,6 +264,27 @@ async fn list_namespaces(State(cluster): State<FakeCluster>) -> Answer {
         let labelled = |namespace: &&Value| !namespace["metadata"]["labels"][LABEL].is_null();
         let namespaces = cluster.namespaces.values().filter(labelled).collect();
         cluster.list("NamespaceList", namespaces)
+    })
+}
+
+async fn list_nodes(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let nodes = cluster.nodes.values().collect();
+        cluster.list("NodeList", nodes)
+    })
+}
+
+async fn list_pods(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let pods = cluster.pods.iter().collect();
+        cluster.list("PodList", pods)
+    })
+}
+
+async fn list_claims(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let claims = cluster.claims.iter().collect();
+        cluster.list("PersistentVolumeClaimList", claims)
     })
 }
 

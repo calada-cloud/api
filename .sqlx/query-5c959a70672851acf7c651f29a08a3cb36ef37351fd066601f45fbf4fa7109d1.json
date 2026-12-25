@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH seen AS (\n                SELECT at, actor_id, actor_name, action, outcome, team_id, team_name,\n                       error->>'code' AS error, audit.resource_id(entries) AS resource_id,\n                       audit.resource_name(entries) AS resource_name,\n                       audit.missed_filters(entries, $4, $5, $6, $7, $8, $9, $10) AS missed\n                FROM audit.entries\n                WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'\n                  AND at < 'epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond'\n            ), counted AS (\n                SELECT facet.kind, facet.value, count(*) AS count,\n                       (array_agg(facet.name ORDER BY at DESC))[1] AS name,\n                       row_number() OVER (PARTITION BY facet.kind ORDER BY count(*) DESC, facet.value) AS rank\n                FROM seen CROSS JOIN LATERAL (VALUES\n                    ('outcome', outcome, NULL),\n                    ('error', error, NULL),\n                    ('action', action, NULL),\n                    ('team', team_id, team_name),\n                    ('actor', actor_id, actor_name),\n                    ('resource', resource_id, resource_name)\n                ) AS facet (kind, value, name)\n                WHERE facet.value IS NOT NULL AND missed <@ ARRAY[facet.kind]\n                GROUP BY facet.kind, facet.value\n            ), parts AS (\n                SELECT div((extract(epoch FROM at) * 1000000 - $1) * $3::int, $2::bigint - $1::bigint)::int AS part,\n                       outcome\n                FROM seen WHERE missed = '{}'\n            )\n            SELECT kind AS \"kind!\", value AS \"value!\", name, count AS \"count!\", rank AS \"position!\"\n            FROM counted WHERE rank <= 10\n            UNION ALL\n            SELECT 'part', outcome, NULL, count(*), part FROM parts GROUP BY part, outcome\n            ORDER BY 5\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "value!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "position!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int4",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5c959a70672851acf7c651f29a08a3cb36ef37351fd066601f45fbf4fa7109d1"
+}

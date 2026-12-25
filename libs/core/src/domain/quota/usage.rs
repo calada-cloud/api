@@ -8,6 +8,13 @@ use crate::domain::{
     service::{Database, ports::Databases},
 };
 
+pub struct Consumer<'a> {
+    pub project: &'a Identifier,
+    pub name: &'a str,
+    /// All copies included
+    pub total: Resources,
+}
+
 /// What a team uses: its databases, and those that are being created.
 pub struct TeamUsage {
     existing: Vec<Database>,
@@ -27,11 +34,29 @@ impl TeamUsage {
         let pending = creations.databases_of(team).await?;
         let projects = projects.of_team(team).await?;
         let existing = databases.list(&projects).await?;
-        let pending = pending
-            .into_iter()
-            .filter(|(project, database)| find(&existing, project, &database.name).is_none())
-            .collect();
-        Ok(Self { existing, pending })
+        Ok(Self::new(existing, pending))
+    }
+
+    pub fn new(existing: Vec<Database>, mut pending: Vec<(Identifier, PendingDatabase)>) -> Self {
+        pending.retain(|(project, database)| find(&existing, project, &database.name).is_none());
+        Self { existing, pending }
+    }
+
+    /// Sorted by project, then by name.
+    pub fn consumers(&self) -> Vec<Consumer<'_>> {
+        let existing = self.existing.iter().map(|database| Consumer {
+            project: &database.project,
+            name: &database.name,
+            total: database.total(),
+        });
+        let pending = self.pending.iter().map(|(project, database)| Consumer {
+            project,
+            name: database.name.as_str(),
+            total: database.total,
+        });
+        let mut consumers = existing.chain(pending).collect::<Vec<_>>();
+        consumers.sort_by_key(|consumer| (consumer.project.as_str(), consumer.name));
+        consumers
     }
 
     pub fn total(&self) -> Resources {

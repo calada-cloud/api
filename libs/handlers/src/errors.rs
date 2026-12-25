@@ -33,7 +33,9 @@ fn status_of(code: ErrorCode) -> StatusCode {
         ErrorCode::NameTaken
         | ErrorCode::QuotaExceeded
         | ErrorCode::MaximumExceeded
-        | ErrorCode::StorageShrink => StatusCode::CONFLICT,
+        | ErrorCode::StorageShrink
+        | ErrorCode::LimitBelowUsage
+        | ErrorCode::CapacityExceeded => StatusCode::CONFLICT,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
