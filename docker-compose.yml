@@ -1,0 +1,21 @@
+name: calada-api
+
+services:
+  postgres:
+    image: postgres:18.2
+    environment:
+      POSTGRES_USER: calada
+      POSTGRES_PASSWORD: calada
+      POSTGRES_DB: calada
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5452}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U calada -d calada"]
+      interval: 2s
+      retries: 15
+      timeout: 5s
+
+volumes:
+  pgdata:
