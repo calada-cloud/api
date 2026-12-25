@@ -1,0 +1,30 @@
+[package]
+name = "calada-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+calada-args.workspace = true
+calada-core.workspace = true
+calada-handlers.workspace = true
+clap.workspace = true
+dotenvy.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utoipa.workspace = true
+utoipa-scalar.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+sqlx.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true
