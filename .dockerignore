@@ -1,0 +1,25 @@
+# docker
+.dockerignore
+Dockerfile
+docker-compose.yml
+
+# git
+/.git
+.gitignore
+
+# github
+/.github
+
+# project
+/contract
+/deploy
+/examples
+/scripts
+/tests
+*.md
+LICENSE
+.env
+
+# rust
+rust-toolchain.toml
+target

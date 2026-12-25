@@ -6,6 +6,7 @@ use std::{str::FromStr, time::Duration};
 use calada_common::CoreError;
 use sqlx::{
     PgPool,
+    migrate::MigrateError,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
@@ -28,6 +29,10 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, CoreErro
         .connect_with(options)
         .await
         .map_err(map_sqlx_error)
+}
+
+pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
+    sqlx::migrate!("../../migrations").run(pool).await
 }
 
 /// A row that breaks a rule of the domain although the schema accepts it.

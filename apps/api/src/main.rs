@@ -1,5 +1,6 @@
 mod import;
 mod maintenance;
+mod migrate;
 mod serve;
 
 use anyhow::Context;
@@ -20,6 +21,8 @@ struct Args {
 enum Command {
     /// Answer the requests of the console and the CLI
     Serve(serve::ServeArgs),
+    /// Bring the schemas of the database up to date
+    Migrate(migrate::MigrateArgs),
     /// Read organizations, teams, members and quotas from a YAML file
     Import(import::ImportArgs),
 }
@@ -31,6 +34,7 @@ async fn main() -> anyhow::Result<()> {
     init_logs(&args.log)?;
     match args.command {
         Command::Serve(args) => serve::run(args).await,
+        Command::Migrate(args) => migrate::run(args).await,
         Command::Import(args) => import::run(args).await,
     }
 }

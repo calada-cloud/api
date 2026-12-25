@@ -17,6 +17,9 @@ env:
   CARGO_INCREMENTAL: 0
   RUST_TOOLCHAIN: "1.97.1"
   SQLX_CLI_VERSION: "0.8.6"
+  K3D: https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64
+  K3D_SHA256: dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e
+  K3S_IMAGE: rancher/k3s:v1.36.8-k3s1
 
 jobs:
   rust:
@@ -81,3 +84,35 @@ jobs:
         run: cargo sqlx prepare --workspace --check
       - name: Integration tests
         run: cargo test --workspace --locked --test '*'
+
+  e2e:
+    name: end to end
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: calada-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - id: granit
+        run: sed -n 's/^granit=/commit=/p' tests/e2e.sh >>"$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: https://github.com/calada-cloud/granit.git#${{ steps.granit.outputs.commit }}
+          load: true
+          tags: granit:ci
+          cache-from: type=gha,scope=granit
+          cache-to: type=gha,mode=max,scope=granit
+      - run: |
+          curl -sSfL "$K3D" -o "$RUNNER_TEMP/k3d"
+          echo "$K3D_SHA256  $RUNNER_TEMP/k3d" | sha256sum --check
+          sudo install "$RUNNER_TEMP/k3d" /usr/local/bin/k3d
+      - run: k3d cluster create calada-e2e --image "$K3S_IMAGE" --timeout 180s
+      - run: ./tests/e2e.sh
+        env:
+          API_IMAGE: calada-api:ci
+          GRANIT_IMAGE: granit:ci

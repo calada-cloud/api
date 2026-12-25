@@ -58,6 +58,15 @@ A database is a `Postgres` resource in the namespace of its project. [granit](ht
 
 The API sums what the databases of a team ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the team while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
 
+## In a cluster
+
+[`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`. It needs an image named `calada-api:dev`, which is not published yet, and two objects that it does not contain:
+
+- a Secret `calada-api` with `DATABASE_URL`;
+- a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`.
+
+`calada-api migrate` runs before each start. The service account can read and create namespaces and `postgreses`, in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete them, and cannot read secrets.
+
 ## Layout
 
 | Path | Content |
@@ -70,6 +79,8 @@ The API sums what the databases of a team ask for, copies included, and adds the
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
+| `deploy` | Manifest of the API |
+| `tests/e2e.sh` | From an empty k3d cluster to a database that is online |
 | `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit` |
 
 Services are not stored in the database: Kubernetes is the source of truth.
@@ -82,6 +93,14 @@ After changing a query, run `cargo sqlx prepare --workspace`.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 REQUIRE_DATABASE_URL=1 DATABASE_URL=postgres://calada:calada@localhost:5452/calada cargo test --workspace
+```
+
+The end-to-end test installs CloudNativePG, granit, FerrisKey and the API in a k3d cluster of its own, then creates a database through the API and waits until it is online. The first run builds two images.
+
+```sh
+k3d cluster create calada-e2e --kubeconfig-switch-context=false
+tests/e2e.sh
+k3d cluster delete calada-e2e
 ```
 
 ## License

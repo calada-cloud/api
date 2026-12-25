@@ -6,6 +6,8 @@ use sqlx::{
 };
 use uuid::Uuid;
 
+use crate::infrastructure::postgres::migrate;
+
 /// Runs `test` on a new database with every migration. Skipped without `DATABASE_URL`, unless
 /// `REQUIRE_DATABASE_URL=1`.
 pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
@@ -26,7 +28,7 @@ pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
         .connect_with(options.database(&name))
         .await
         .unwrap();
-    sqlx::migrate!("../../migrations").run(&pool).await.unwrap();
+    migrate(&pool).await.unwrap();
     test(pool.clone()).await;
 
     pool.close().await;
