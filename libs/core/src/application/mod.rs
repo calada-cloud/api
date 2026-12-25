@@ -1,5 +1,6 @@
 mod audit;
 mod directory;
+mod organization;
 mod person;
 mod platform;
 mod project;

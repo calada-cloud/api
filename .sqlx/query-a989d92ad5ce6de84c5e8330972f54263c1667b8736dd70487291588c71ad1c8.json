@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT o.id, o.name, m.role AS \"role?\"\n            FROM directory.organizations o\n            LEFT JOIN directory.organization_members m ON m.organization_id = o.id AND m.person_id = $1\n            WHERE $2 OR m.person_id IS NOT NULL\n            ORDER BY o.name COLLATE \"und-x-icu\", o.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "role?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a989d92ad5ce6de84c5e8330972f54263c1667b8736dd70487291588c71ad1c8"
+}

@@ -43,6 +43,10 @@ async fn an_import_adds_and_updates_but_never_removes() {
                 "samira",
             ),
             ("SELECT maximum_amount::text FROM quotas.rules", "16384"),
+            (
+                "SELECT role FROM directory.organization_members WHERE person_id = 'paul'",
+                "member",
+            ),
         ] {
             assert_eq!(platform.text(sql).await, expected);
         }
@@ -56,6 +60,7 @@ async fn the_same_file_twice_changes_nothing() {
         let rows = "SELECT jsonb_build_object(
             'people', (SELECT jsonb_agg(p ORDER BY id) FROM directory.people p),
             'teams', (SELECT jsonb_agg(t ORDER BY id) FROM directory.teams t),
+            'organization_members', (SELECT jsonb_agg(o ORDER BY person_id) FROM directory.organization_members o),
             'members', (SELECT jsonb_agg(m ORDER BY person_id) FROM directory.members m),
             'limits', (SELECT jsonb_agg(l ORDER BY team_id) FROM quotas.limits l),
             'rules', (SELECT jsonb_agg(r ORDER BY team_id) FROM quotas.rules r))::text";

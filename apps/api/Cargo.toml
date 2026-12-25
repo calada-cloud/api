@@ -16,6 +16,7 @@ calada-handlers.workspace = true
 calada-handlers-audit.workspace = true
 calada-handlers-catalog.workspace = true
 calada-handlers-identity.workspace = true
+calada-handlers-organizations.workspace = true
 calada-handlers-platform.workspace = true
 calada-handlers-projects.workspace = true
 calada-handlers-quotas.workspace = true

@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod creation;
 pub mod directory;
 pub mod identifier;
+pub mod organization;
 pub mod person;
 pub mod platform;
 pub mod project;

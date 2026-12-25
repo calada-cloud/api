@@ -2,7 +2,7 @@ use calada_common::CoreError;
 use calada_macros::repository;
 
 use crate::{
-    domain::directory::{DirectoryTeam, ports::DirectoryRepository},
+    domain::directory::{DirectoryOrganization, DirectoryTeam, ports::DirectoryRepository},
     infrastructure::postgres::{SharedTx, map_sqlx_error},
 };
 
@@ -12,6 +12,54 @@ pub struct PgDirectoryRepository<'tx> {
 }
 
 impl DirectoryRepository for PgDirectoryRepository<'_> {
+    async fn save_organization(&mut self, entry: &DirectoryOrganization) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        let organization = entry.organization.id.as_str();
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.organizations (id, name) VALUES ($1, $2)
+            ON CONFLICT (id) DO UPDATE SET name = excluded.name
+            "#,
+            organization,
+            entry.organization.name,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        let (mut ids, mut names, mut roles) = (Vec::new(), Vec::new(), Vec::new());
+        for (person, role) in &entry.members {
+            ids.push(person.id.to_string());
+            names.push(person.name.clone());
+            roles.push(role.as_str().to_owned());
+        }
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.people (id, name) SELECT * FROM unnest($1::text[], $2::text[])
+            ON CONFLICT (id) DO UPDATE SET name = excluded.name
+            "#,
+            &ids,
+            &names,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.organization_members (organization_id, person_id, role)
+            SELECT $1, * FROM unnest($2::text[], $3::text[])
+            ON CONFLICT (organization_id, person_id) DO UPDATE SET role = excluded.role
+            "#,
+            organization,
+            &ids,
+            &roles,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(())
+    }
+
     async fn save(&mut self, entry: &DirectoryTeam) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
         let team = entry.team.id.as_str();
@@ -65,6 +113,19 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
             team,
             &ids,
             &roles,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.organization_members (organization_id, person_id, role)
+            SELECT $1, person_id, 'member' FROM unnest($2::text[]) AS person_id
+            ON CONFLICT (organization_id, person_id) DO NOTHING
+            "#,
+            entry.team.organization.id.as_str(),
+            &ids,
         )
         .execute(&mut ***tx)
         .await

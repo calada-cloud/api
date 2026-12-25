@@ -51,6 +51,7 @@ calada-handlers = { path = "libs/handlers" }
 calada-handlers-audit = { path = "libs/handlers-audit" }
 calada-handlers-catalog = { path = "libs/handlers-catalog" }
 calada-handlers-identity = { path = "libs/handlers-identity" }
+calada-handlers-organizations = { path = "libs/handlers-organizations" }
 calada-handlers-platform = { path = "libs/handlers-platform" }
 calada-handlers-projects = { path = "libs/handlers-projects" }
 calada-handlers-quotas = { path = "libs/handlers-quotas" }

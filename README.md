@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -41,6 +41,8 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 ## Teams
 
 Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
+
+An organization can list its members, each `owner` or `member`. The members of its teams are members of the organization: an import gives them the role `member` and never lowers a role that they have.
 
 The infra team changes quotas and rules through the API. The limits of all the teams together cannot grow above what the online nodes offer (`status.allocatable`). For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
 
@@ -91,7 +93,7 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-audit`, `-identity`, `-catalog`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
+| `libs/handlers-audit`, `-identity`, `-catalog`, `-organizations`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
