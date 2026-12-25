@@ -350,12 +350,14 @@ dependencies = [
  "calada-handlers",
  "calada-handlers-catalog",
  "calada-handlers-identity",
+ "calada-handlers-platform",
  "calada-handlers-projects",
  "calada-handlers-quotas",
  "calada-handlers-services",
  "clap",
  "dotenvy",
  "futures",
+ "jiff",
  "jsonschema",
  "serde_json",
  "serde_yaml_ng",
@@ -461,6 +463,19 @@ dependencies = [
  "axum-extra",
  "calada-core",
  "calada-handlers",
+ "serde",
+ "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-platform"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-core",
+ "calada-handlers",
+ "jiff",
  "serde",
  "utoipa",
 ]

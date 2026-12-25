@@ -44,6 +44,12 @@ Organizations, teams, members and quotas come from a YAML file. `calada-api impo
 
 The infra team changes quotas and rules through the API. The limits of all the teams together cannot grow above what the online nodes offer (`status.allocatable`). For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
 
+## Platform
+
+The infra team sees each node with what it offers, and what the pods of the projects request on it. The storage is the size that the volumes of these pods ask for.
+
+At 00:00 UTC, `calada-api serve` records the memory that all the databases reserve, and keeps 30 days. If it is stopped at midnight, or Kubernetes does not answer in the next five minutes, the day is missing.
+
 `contract/calada.yaml` is a copy of the contract. The tests compare every answer of the API with it.
 
 ## Projects
@@ -81,13 +87,13 @@ An access is one line of `spec.access` on the `Postgres` resource. It has no eff
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-identity`, `-catalog`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
+| `libs/handlers-identity`, `-catalog`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
 | `deploy` | Manifest of the API |
 | `tests/e2e.sh` | From an empty k3d cluster to a database that is online |
-| `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit` |
+| `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit`, `platform` |
 
 Services are not stored in the database: Kubernetes is the source of truth.
 

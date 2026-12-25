@@ -15,11 +15,13 @@ calada-core.workspace = true
 calada-handlers.workspace = true
 calada-handlers-catalog.workspace = true
 calada-handlers-identity.workspace = true
+calada-handlers-platform.workspace = true
 calada-handlers-projects.workspace = true
 calada-handlers-quotas.workspace = true
 calada-handlers-services.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
+jiff.workspace = true
 serde_yaml_ng.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tower-http.workspace = true

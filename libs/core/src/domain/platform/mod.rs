@@ -1,5 +1,7 @@
+pub mod history;
 pub mod ports;
 
+use self::history::MemoryRecord;
 use super::resources::Resources;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,6 +10,19 @@ pub struct Machine {
     pub online: bool,
     /// What it offers when it is online
     pub capacity: Resources,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineUse {
+    pub machine: Machine,
+    /// What the services reserve on it
+    pub used: Resources,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformState {
+    pub machines: Vec<MachineUse>,
+    pub memory_history: Vec<MemoryRecord>,
 }
 
 /// What the platform offers now.

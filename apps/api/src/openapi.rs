@@ -1,6 +1,7 @@
 use calada_handlers::{ApiErrorResponse, health};
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
+use calada_handlers_platform::{self as platform, get_platform};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_quotas::{
     self as quotas, get_quota, list_quotas, list_rules, set_quota, set_rule,
@@ -37,6 +38,7 @@ use utoipa::{
         set_quota::handler,
         list_rules::handler,
         set_rule::handler,
+        get_platform::handler,
     ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),
@@ -49,6 +51,7 @@ use utoipa::{
         (name = services::ACCESS_TAG, description = "Who can use a service"),
         (name = quotas::TAG, description = "What a team can use in all, for all its projects"),
         (name = quotas::RULES_TAG, description = "What the members of a team can create alone"),
+        (name = platform::TAG, description = "The machines, and the memory the services reserve"),
     )
 )]
 pub struct ApiDoc;

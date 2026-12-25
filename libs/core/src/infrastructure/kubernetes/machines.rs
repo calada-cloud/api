@@ -1,12 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use calada_common::CoreError;
-use k8s_openapi::{api::core::v1::Node, apimachinery::pkg::api::resource::Quantity};
+use k8s_openapi::{
+    api::core::v1::{Node, PersistentVolumeClaim, Pod, PodSpec},
+    apimachinery::pkg::api::resource::Quantity,
+};
 use kube::{Api, ResourceExt, api::ListParams};
 
 use super::{KubernetesPlatform, REQUEST_TIMEOUT, error::within};
 use crate::domain::{
     platform::{Machine, ports::Machines},
+    project::Project,
     resources::Resources,
 };
 
@@ -24,6 +28,59 @@ impl Machines for KubernetesPlatform {
         machines.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(machines)
     }
+
+    async fn reservations(
+        &self,
+        projects: &[Project],
+    ) -> Result<HashMap<String, Resources>, CoreError> {
+        let mut reserved = HashMap::<_, Resources>::new();
+        if projects.is_empty() {
+            return Ok(reserved);
+        }
+        let everything = ListParams::default();
+        let managed = self.all_managed(projects).await?;
+        let pods = Api::<Pod>::all(self.client.clone());
+        let pods = within(REQUEST_TIMEOUT, pods.list(&everything)).await?;
+        let claims = Api::<PersistentVolumeClaim>::all(self.client.clone());
+        let claims = within(REQUEST_TIMEOUT, claims.list(&everything)).await?;
+        let sizes = claims
+            .items
+            .iter()
+            .map(|claim| ((claim.namespace(), claim.name_any()), size(claim)))
+            .collect::<HashMap<_, _>>();
+        for pod in pods.items {
+            let namespace = pod.namespace();
+            let ours = namespace
+                .as_ref()
+                .is_some_and(|name| managed.contains_key(name));
+            let ended = pod.status.as_ref().and_then(|status| status.phase.as_ref());
+            let ended = ended.is_some_and(|phase| phase == "Succeeded" || phase == "Failed");
+            let Some(spec) = pod.spec.filter(|_| ours && !ended) else {
+                continue;
+            };
+            let storage_mib = claims_of(&spec)
+                .filter_map(|claim| sizes.get(&(namespace.clone(), claim)))
+                .sum();
+            let requests = spec
+                .containers
+                .iter()
+                .filter_map(|container| container.resources.as_ref()?.requests.as_ref())
+                .map(|requests| Resources {
+                    storage_mib: 0,
+                    ..read(requests)
+                });
+            let storage = Resources {
+                storage_mib,
+                ..Resources::default()
+            };
+            let total = requests.fold(storage, Resources::plus);
+            if let Some(machine) = spec.node_name {
+                let on_machine = reserved.entry(machine).or_default();
+                *on_machine = on_machine.plus(total);
+            }
+        }
+        Ok(reserved)
+    }
 }
 
 impl From<Node> for Machine {
@@ -37,18 +94,33 @@ impl From<Node> for Machine {
             online: conditions
                 .iter()
                 .any(|condition| condition.type_ == "Ready" && condition.status == "True"),
-            capacity: Resources {
-                cpu_millicores: amount(&offers, "cpu", 0.001),
-                memory_mib: amount(&offers, "memory", MEBIBYTE),
-                storage_mib: amount(&offers, "ephemeral-storage", MEBIBYTE),
-            },
+            capacity: read(&offers),
         }
     }
 }
 
+fn read(quantities: &BTreeMap<String, Quantity>) -> Resources {
+    Resources {
+        cpu_millicores: amount(quantities, "cpu", 0.001),
+        memory_mib: amount(quantities, "memory", MEBIBYTE),
+        storage_mib: amount(quantities, "ephemeral-storage", MEBIBYTE),
+    }
+}
+
+fn claims_of(pod: &PodSpec) -> impl Iterator<Item = String> {
+    let volumes = pod.volumes.iter().flatten();
+    volumes.filter_map(|volume| Some(volume.persistent_volume_claim.as_ref()?.claim_name.clone()))
+}
+
+fn size(claim: &PersistentVolumeClaim) -> i64 {
+    let resources = claim.spec.as_ref().and_then(|spec| spec.resources.as_ref());
+    let requests = resources.and_then(|resources| resources.requests.as_ref());
+    requests.map_or(0, |requests| amount(requests, "storage", MEBIBYTE))
+}
+
 /// Rounded down to whole `unit`s: the platform never offers more than it has.
-fn amount(offers: &BTreeMap<String, Quantity>, resource: &str, unit: f64) -> i64 {
-    let quantity = offers.get(resource).and_then(|found| parse(&found.0));
+fn amount(quantities: &BTreeMap<String, Quantity>, resource: &str, unit: f64) -> i64 {
+    let quantity = quantities.get(resource).and_then(|found| parse(&found.0));
     let units = quantity.unwrap_or_default() / unit;
     // 0.29 / 0.001 is 289.99999999999994.
     (units + 1e-6).floor() as i64

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT extract(epoch FROM at)::bigint AS \"at!\", used_mib FROM platform.memory_history\n            WHERE at >= to_timestamp($1::bigint) ORDER BY at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "used_mib",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "ab31efe7f4b65fd4e39cf98ac74add6a6e16c29378dda6138532404086517ac8"
+}
