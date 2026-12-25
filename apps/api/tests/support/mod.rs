@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod contract;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -13,7 +15,7 @@ use calada_auth::{
 use calada_core::{
     CaladaUseCase, ImportUseCase,
     domain::{
-        directory::{Directory, ImportReport, file::DirectoryFile},
+        directory::{Directory, file::DirectoryFile},
         person::{InfraTeam, PersonId},
     },
     testing::{FakeCluster, with_database},
@@ -79,12 +81,12 @@ pub fn teams() -> Value {
     ]}])
 }
 
-pub async fn import(pool: &PgPool, organizations: Value) -> ImportReport {
+pub async fn import(pool: &PgPool, organizations: Value) {
     let file = json!({ "organizations": organizations });
     let file: DirectoryFile = serde_json::from_value(file).unwrap();
     let directory = Directory::try_from(file).unwrap();
     let usecase = ImportUseCase::new(pool.clone());
-    usecase.import(&directory).await.unwrap()
+    usecase.import(&directory).await.unwrap();
 }
 
 impl Platform {
@@ -106,7 +108,7 @@ impl Platform {
         let token = self.issuer.token(who);
         let body = body.map(|body| body.to_string()).unwrap_or_default();
         let request = Request::builder()
-            .method(method)
+            .method(method.clone())
             .uri(format!("/api/v1{path}"))
             .header(AUTHORIZATION, format!("Bearer {token}"))
             .body(Body::from(body))
@@ -114,7 +116,9 @@ impl Platform {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&body).unwrap())
+        let body = serde_json::from_slice(&body).unwrap();
+        contract::check(&method, path, status, &body);
+        (status, body)
     }
 
     pub async fn text(&self, sql: &'static str) -> String {

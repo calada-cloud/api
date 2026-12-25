@@ -8,6 +8,7 @@ pub mod domain {
     pub struct Audit;
     pub struct Creation;
     pub struct Directory;
+    pub struct Person;
     pub struct Project;
     pub struct Team;
 }

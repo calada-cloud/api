@@ -1,7 +1,6 @@
 # calada-api import examples/teams.yaml
 #
-# The file replaces the members, the quota and the maximum of every team it contains.
-# A team that is not in the file does not change.
+# An import adds and updates. It never removes a team, a member or a maximum that is not in the file.
 # `id` of a member is the `sub` of their FerrisKey account.
 organizations:
   - id: exemple

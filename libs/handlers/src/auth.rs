@@ -15,7 +15,7 @@ pub async fn authenticate(
 ) -> Result<Response, ApiError> {
     let token = bearer_token(request.headers())?;
     let person = state.verifier.verify(token).await?;
-    let caller = state.usecase.identify(person);
+    let caller = state.usecase.sign_in(person).await?;
     request.extensions_mut().insert(caller);
     Ok(next.run(request).await)
 }

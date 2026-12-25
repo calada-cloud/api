@@ -26,10 +26,7 @@ pub async fn run(args: ImportArgs) -> anyhow::Result<()> {
     let pool = postgres::connect(&args.database.url, 1)
         .await
         .context("connecting to postgres")?;
-    let report = ImportUseCase::new(pool).import(&directory).await?;
-    tracing::info!(teams = report.imported, "imported");
-    for team in report.not_in_the_file {
-        tracing::warn!(%team, "not in the file: its members and quota did not change");
-    }
+    ImportUseCase::new(pool).import(&directory).await?;
+    tracing::info!(teams = directory.teams.len(), "imported");
     Ok(())
 }

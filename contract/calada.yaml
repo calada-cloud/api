@@ -1,0 +1,2752 @@
+openapi: 3.1.0
+info:
+  title: Calada API
+  version: 1.0.0-alpha.1
+  summary: What the console, the CLI and other tools use to talk to Calada.
+  description: |
+    **Who can do what.** A person has one role in each of their teams: `owner`, `developer` or `viewer`.
+    "Members" means the three roles. The infra team can use every operation, on every team and project.
+
+    **Refusals.** A project or a team that the person does not belong to answers `not_found`, as if it did
+    not exist. An action that their role does not allow answers `forbidden`. Refused changes are written to
+    the audit log.
+
+    **Quantities** use the format of the services: `"4Gi"`, `"500m"`. Only a total can be `"0"`.
+
+    **Dates** are always in UTC and end with `Z`.
+
+    **Fields.** A response always contains every field of its schema: a value that is not known is `null`.
+    New fields and new kinds of service can appear at any time, and clients ignore the ones they do not know.
+    A request with an unknown field is refused.
+
+    **Secrets.** No response ever contains one.
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/v1
+security:
+  - ferriskey: []
+tags:
+  - name: session
+    description: Who is signed in.
+  - name: catalog
+    description: What can be created.
+  - name: projects
+    description: A project belongs to one team and contains services.
+  - name: services
+    description: What runs in a project.
+  - name: access
+    description: Who can use a service.
+  - name: deleted services
+    description: Services that were deleted, as long as their data exists.
+  - name: teams
+    description: Who works together, and with which role.
+  - name: quotas
+    description: What a team can use in all, for all its projects.
+  - name: rules
+    description: What the members of a team can create alone.
+  - name: platform
+    description: What Calada runs on.
+  - name: audit log
+    description: |
+      Every change asked for in Calada, whether it was allowed, refused (403 and 409) or failed (500 and
+      503). A change tried in the team of someone else answers `not_found`, and is written as `forbidden`.
+
+      Reading is not written, nor is what happens outside Calada: connections to a database, backups.
+
+      Entries are kept for one year, then erased.
+
+paths:
+  /session:
+    get:
+      operationId: getSession
+      tags: [session]
+      summary: Get the person who is signed in
+      responses:
+        '200':
+          description: The person who is signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              example:
+                person: {id: lea.martin@example.org, name: Léa Martin}
+                infra: false
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /catalog:
+    get:
+      operationId: listCatalog
+      tags: [catalog]
+      summary: List what can be created, now or later
+      description: The texts are in French and ready to be displayed.
+      responses:
+        '200':
+          description: Every entry of the catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CatalogEntry'
+              example:
+                items:
+                  - availability: available
+                    id: database
+                    category: data
+                    title: Base de données
+                    summary: PostgreSQL 17 ou 18
+                    keywords: [sql, postgres, table]
+                    suggestedName: commandes-db
+                    sizes:
+                      small: {cpu: '1', memory: 2Gi, storage: 20Gi}
+                      medium: {cpu: '2', memory: 4Gi, storage: 50Gi}
+                      large: {cpu: '4', memory: 16Gi, storage: 200Gi}
+                    fields:
+                      - type: choice
+                        path: /version
+                        label: Version
+                        initial: '18'
+                        options:
+                          - {value: '18', label: PostgreSQL 18}
+                          - {value: '17', label: PostgreSQL 17}
+                      - type: toggle
+                        path: /backupSettings/enabled
+                        label: Sauvegarde chaque nuit
+                        hint: gardée 14 jours
+                        initial: true
+                        dailyAtUtcHour: 3
+                  - availability: soon
+                    id: file_storage
+                    category: storage
+                    title: Stockage de fichiers
+                    summary: Images, documents, exports
+                    keywords: [s3, bucket, objet, fichier]
+                  - availability: on_request
+                    id: model
+                    category: ai
+                    title: Modèle IA
+                    summary: Un modèle privé sur tes GPU
+                    keywords: [gpu, llm, inference]
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects:
+    get:
+      operationId: listProjects
+      tags: [projects]
+      summary: List the projects the person can open
+      description: The projects of their teams. The infra team gets every project.
+      responses:
+        '200':
+          description: The projects, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+              example:
+                items:
+                  - id: boutique
+                    name: Boutique
+                    team: {id: produit-web, name: Produit web}
+                    organization: {id: exemple, name: Exemple}
+                    role: developer
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: createProject
+      tags: [projects]
+      summary: Add a project to a team
+      description: |
+        For owners of the team. The identifier comes from the name, in lowercase and without accents:
+        "Boutique été" becomes `boutique-ete`. It never changes afterwards.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProject'
+            example:
+              team: produit-web
+              name: Boutique été
+      responses:
+        '201':
+          description: The project, empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+              example:
+                id: boutique-ete
+                name: Boutique été
+                team: {id: produit-web, name: Produit web}
+                organization: {id: exemple, name: Exemple}
+                role: owner
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`name_taken`. A name reserved by the platform counts as taken.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: name_taken
+                message: A project already uses the identifier boutique-ete.
+                status: 409
+                details: {takenBy: project}
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /services:
+    get:
+      operationId: listAllServices
+      tags: [services]
+      summary: List the services of every project
+      description: For the infra team.
+      responses:
+        '200':
+          $ref: '#/components/responses/Services'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/services:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: listServices
+      tags: [services]
+      summary: List the services of a project
+      description: For members.
+      responses:
+        '200':
+          $ref: '#/components/responses/Services'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: createService
+      tags: [services]
+      summary: Create a service, empty or from a backup
+      description: |
+        For owners and developers. The service is `starting` when the response arrives.
+
+        With `restoreFrom`, the new database is a copy of another one of the same project, which stays as it
+        is. The copy has its own version, resources and accesses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateService'
+            examples:
+              empty:
+                summary: An empty database
+                value:
+                  kind: database
+                  name: commandes-db
+                  version: '18'
+                  resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+              copy:
+                summary: A copy of boutique-db, as it was that night
+                value:
+                  kind: database
+                  name: boutique-db-copie
+                  version: '18'
+                  resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+                  restoreFrom: {name: boutique-db, at: '2026-12-24T03:30:00Z'}
+      responses:
+        '201':
+          description: The service, which starts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDetails'
+              example:
+                kind: database
+                project: boutique
+                name: commandes-db
+                version: '18'
+                copies: 1
+                readyCopies: 0
+                resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+                usage: null
+                availability: starting
+                lastRequest: {state: pending, reason: null}
+                backup: {state: unconfirmed, lastBackupAt: null}
+                createdAt: '2026-12-25T09:12:00Z'
+                createdBy: {id: lea.martin@example.org, name: Léa Martin}
+                endpoint: null
+                access: {state: unconfirmed, items: []}
+                backups: []
+                backupSettings: {enabled: true, schedule: 0 3 * * *, retentionDays: 14}
+                retainDays: 7
+                restoredFrom: null
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `name_taken`, `quota_exceeded`, `maximum_exceeded` or `backup_missing`. A deleted service keeps
+            its name as long as its data exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                nameTaken:
+                  summary: A deleted database still has this name
+                  value:
+                    code: name_taken
+                    message: A deleted service still uses the name commandes-db.
+                    status: 409
+                    details: {takenBy: deleted_service}
+                quotaExceeded:
+                  $ref: '#/components/examples/QuotaExceeded'
+                maximumExceeded:
+                  $ref: '#/components/examples/MaximumExceeded'
+                backupMissing:
+                  summary: Nothing to restore
+                  value:
+                    code: backup_missing
+                    message: boutique-db has no confirmed backup at or before this time.
+                    status: 409
+                    details: {}
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/services/{name}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Service'
+    get:
+      operationId: getService
+      tags: [services]
+      summary: Get everything about a service
+      description: For members.
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceDetails'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    patch:
+      operationId: updateService
+      tags: [services]
+      summary: Change the size, the copies, the backups or the recovery time
+      description: |
+        For owners and developers. Fields that are not sent do not change. A field that is sent is replaced as
+        a whole.
+
+        The change takes effect later: `lastRequest` says whether the platform applied it. Keeping or lowering
+        a resource is never refused by the quota or by a rule.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateService'
+            examples:
+              resize:
+                summary: A larger size
+                value:
+                  resources: {cpu: '4', memory: 8Gi, storage: 100Gi}
+              copies:
+                summary: A second copy
+                value:
+                  copies: 2
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceDetails'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`storage_shrink`, `quota_exceeded` or `maximum_exceeded`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                storageShrink:
+                  summary: A smaller disk
+                  value:
+                    code: storage_shrink
+                    message: Storage can grow but never shrink.
+                    status: 409
+                    details: {}
+                quotaExceeded:
+                  $ref: '#/components/examples/QuotaExceeded'
+                maximumExceeded:
+                  $ref: '#/components/examples/MaximumExceeded'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: deleteService
+      tags: [services]
+      summary: Delete a service
+      description: |
+        For owners and developers. The data stays during `retainDays`. Until it is erased, the service is in
+        the deleted services, can be recovered and counts against the quota.
+      responses:
+        '204':
+          description: The service is deleted.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/services/{name}/access/{kind}/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Service'
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/BeneficiaryKind'
+        example: Application
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/BeneficiaryId'
+        example: boutique-api
+    put:
+      operationId: grantAccess
+      tags: [access]
+      summary: Give an access, or change its role
+      description: |
+        For owners and developers. A service has at most 100 accesses: one more answers `invalid_request`.
+        The access works once `access.state` is `confirmed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/AccessRole'
+            example:
+              role: write
+      responses:
+        '204':
+          description: The access is recorded.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: revokeAccess
+      tags: [access]
+      summary: Remove an access
+      description: For owners and developers. Removing an access that does not exist succeeds.
+      responses:
+        '204':
+          description: The access is removed.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/deleted-services:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: listDeletedServices
+      tags: [deleted services]
+      summary: List the deleted services whose data still exists
+      description: For members. They count against the quota of the team, like the others.
+      responses:
+        '200':
+          description: The deleted services, the last deleted first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeletedService'
+              example:
+                items:
+                  - kind: database
+                    project: boutique
+                    name: stats-db
+                    version: '17'
+                    copies: 1
+                    resources: {cpu: '1', memory: 2Gi, storage: 20Gi}
+                    deletedAt: '2026-12-22T14:05:31Z'
+                    recoverableUntil: '2026-12-29T14:05:31Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/deleted-services/{name}/recover:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Service'
+    post:
+      operationId: recoverService
+      tags: [deleted services]
+      summary: Recover a deleted service
+      description: |
+        For owners and developers. The service comes back with its data, its version, its copies and its
+        resources. It has no access: give them again.
+
+        The quota never refuses it, because the service is already counted.
+      responses:
+        '201':
+          $ref: '#/components/responses/ServiceDetails'
+          description: The service, which starts.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams:
+    get:
+      operationId: listTeams
+      tags: [teams]
+      summary: List every team
+      description: For the infra team.
+      responses:
+        '200':
+          description: The teams, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Team'
+              example:
+                items:
+                  - id: produit-web
+                    name: Produit web
+                    organization: {id: exemple, name: Exemple}
+                    projects:
+                      - {id: boutique, name: Boutique}
+                    members:
+                      - {person: {id: karim.haddad@example.org, name: Karim Haddad}, role: owner}
+                      - {person: {id: lea.martin@example.org, name: Léa Martin}, role: developer}
+                      - {person: {id: paul.girard@example.org, name: Paul Girard}, role: viewer}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+    post:
+      operationId: createTeam
+      tags: [teams]
+      summary: Create a team, with its first project and its owner
+      description: |
+        For the infra team. The identifiers come from the names, as in `createProject`.
+
+        The team starts with a small quota, within what the platform has left, and with the default rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTeam'
+            examples:
+              existingOrganization:
+                summary: In an organization that exists
+                value:
+                  name: Recherche
+                  organization: {id: exemple}
+                  project: {name: Prototype}
+                  owner: julie.caron@example.org
+              newOrganization:
+                summary: With a new organization
+                value:
+                  name: Recherche
+                  organization: {name: Exemple Labo}
+                  project: {name: Prototype}
+                  owner: julie.caron@example.org
+      responses:
+        '201':
+          description: The team.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+              example:
+                id: recherche
+                name: Recherche
+                organization: {id: exemple-labo, name: Exemple Labo}
+                projects:
+                  - {id: prototype, name: Prototype}
+                members:
+                  - {person: {id: julie.caron@example.org, name: Julie Caron}, role: owner}
+        '400':
+          description: |
+            `invalid_request`. An organization or an owner that does not exist is an invalid field.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: invalid_request
+                message: The request is not valid.
+                status: 400
+                details:
+                  fields:
+                    - path: /owner
+                      problem: Nobody has this identity.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: '`name_taken`, by a team, an organization or a project.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: name_taken
+                message: A team already uses the identifier recherche.
+                status: 409
+                details: {takenBy: team}
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams/{team}:
+    parameters:
+      - $ref: '#/components/parameters/Team'
+    get:
+      operationId: getTeam
+      tags: [teams]
+      summary: Get a team, its projects and its members
+      description: For members.
+      responses:
+        '200':
+          description: The team.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+              example:
+                id: produit-web
+                name: Produit web
+                organization: {id: exemple, name: Exemple}
+                projects:
+                  - {id: boutique, name: Boutique}
+                members:
+                  - {person: {id: karim.haddad@example.org, name: Karim Haddad}, role: owner}
+                  - {person: {id: lea.martin@example.org, name: Léa Martin}, role: developer}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams/{team}/members/{person}:
+    parameters:
+      - $ref: '#/components/parameters/Team'
+      - name: person
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/PersonId'
+        example: tom.nguyen@example.org
+    put:
+      operationId: setMember
+      tags: [teams]
+      summary: Add a member, or change their role
+      description: For owners.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/Role'
+            example:
+              role: developer
+      responses:
+        '204':
+          description: The person has this role in the team.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastOwner'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: removeMember
+      tags: [teams]
+      summary: Remove a member
+      description: |
+        For owners. Removing someone who is not a member succeeds.
+
+        The person keeps the accesses they have on services: remove them with `revokeAccess`.
+      responses:
+        '204':
+          description: The person is not in the team.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastOwner'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /people:
+    get:
+      operationId: listPeople
+      tags: [teams]
+      summary: Find a person to add to a team
+      description: |
+        For the owners of a team. A person appears after they have signed in to Calada once.
+      parameters:
+        - name: search
+          in: query
+          description: Part of the name or of the identity, without regard to case or accents.
+          schema:
+            type: string
+            maxLength: 100
+          example: lea
+      responses:
+        '200':
+          description: The first 50 people, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      $ref: '#/components/schemas/Person'
+              example:
+                items:
+                  - {id: lea.martin@example.org, name: Léa Martin}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /quotas:
+    get:
+      operationId: listQuotas
+      tags: [quotas]
+      summary: List the quota of every team
+      description: For the infra team.
+      responses:
+        '200':
+          description: The quotas, sorted by team name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Quota'
+              example:
+                items:
+                  - team: {id: recherche, name: Recherche}
+                    limit: {cpu: '8', memory: 16Gi, storage: 200Gi}
+                    used: {cpu: '0', memory: '0', storage: '0'}
+                    consumers: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams/{team}/quota:
+    parameters:
+      - $ref: '#/components/parameters/Team'
+    get:
+      operationId: getQuota
+      tags: [quotas]
+      summary: Get what a team can use, what it uses, and where
+      description: For members.
+      responses:
+        '200':
+          $ref: '#/components/responses/Quota'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    put:
+      operationId: setQuota
+      tags: [quotas]
+      summary: Change what a team can use
+      description: |
+        For the infra team. A limit cannot go below what the team uses, nor above what the platform has left.
+        Keeping the current limit of a resource is never refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [limit]
+              properties:
+                limit:
+                  $ref: '#/components/schemas/ResourcesTotal'
+            example:
+              limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
+      responses:
+        '200':
+          $ref: '#/components/responses/Quota'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`limit_below_usage` or `capacity_exceeded`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                limitBelowUsage:
+                  summary: 16Gi asked for, 20Gi already used
+                  value:
+                    code: limit_below_usage
+                    message: The team already uses 20Gi of memory.
+                    status: 409
+                    details:
+                      used: {cpu: '10', memory: 20Gi, storage: 180Gi}
+                capacityExceeded:
+                  summary: 32Gi more, with 24Gi left
+                  value:
+                    code: capacity_exceeded
+                    message: The platform lacks 8Gi of memory.
+                    status: 409
+                    details:
+                      capacity:
+                        available: {cpu: '12', memory: 24Gi, storage: 2Ti}
+                        requested: {cpu: '0', memory: 32Gi, storage: '0'}
+                        missing: {cpu: '0', memory: 8Gi, storage: '0'}
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams/{team}/rules:
+    parameters:
+      - $ref: '#/components/parameters/Team'
+    get:
+      operationId: listRules
+      tags: [rules]
+      summary: List what the members can create alone
+      description: For members. There is one rule for each kind of service that can be created.
+      responses:
+        '200':
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Rule'
+              example:
+                items:
+                  - {kind: database, mode: limited, maximum: {memory: 16Gi}}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /teams/{team}/rules/{kind}:
+    parameters:
+      - $ref: '#/components/parameters/Team'
+      - name: kind
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ServiceKind'
+        example: database
+    put:
+      operationId: setRule
+      tags: [rules]
+      summary: Change a rule
+      description: |
+        For the infra team. The services that exist stay as they are. The rule applies when a service is
+        created or grows.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetRule'
+            examples:
+              limited:
+                summary: 32Gi of memory at most
+                value:
+                  mode: limited
+                  maximum: {memory: 32Gi}
+              free:
+                summary: Only the quota limits the team
+                value:
+                  mode: free
+      responses:
+        '200':
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+              example: {kind: database, mode: limited, maximum: {memory: 32Gi}}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /platform:
+    get:
+      operationId: getPlatform
+      tags: [platform]
+      summary: Get the machines and the memory history
+      description: For the infra team.
+      responses:
+        '200':
+          description: The platform.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Platform'
+              example:
+                machines:
+                  - name: lame-1
+                    online: true
+                    capacity: {cpu: '32', memory: 96Gi, storage: 5000Gi}
+                    used: {cpu: '18', memory: 42Gi, storage: 1700Gi}
+                  - name: lame-2
+                    online: false
+                    capacity: {cpu: '32', memory: 96Gi, storage: 5000Gi}
+                    used: {cpu: '0', memory: '0', storage: '0'}
+                memoryHistory:
+                  - {at: '2026-12-24T00:00:00Z', used: 40Gi}
+                  - {at: '2026-12-25T00:00:00Z', used: 42Gi}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /audit-log:
+    get:
+      operationId: listAuditEntries
+      tags: [audit log]
+      summary: Read the audit log, the most recent entry first
+      description: |
+        For the infra team. Several values of one filter add up, different filters narrow down.
+
+        To follow the log live, ask for the first page again and stop at the first entry already received.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: from
+          in: query
+          description: Entries at or after this time.
+          schema:
+            $ref: '#/components/schemas/Moment'
+          example: '2026-12-24T09:00:00Z'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/OutcomeFilter'
+        - $ref: '#/components/parameters/ErrorFilter'
+        - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/TeamFilter'
+        - $ref: '#/components/parameters/ActorFilter'
+        - $ref: '#/components/parameters/ResourceFilter'
+      responses:
+        '200':
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+              example:
+                items:
+                  - id: evt_01jfy2m8r4
+                    at: '2026-12-25T08:48:03.120Z'
+                    actor: {id: tom.nguyen@example.org, name: Tom Nguyen}
+                    action: service.create
+                    outcome: refused
+                    team: {id: produit-web, name: Produit web}
+                    project: {id: boutique, name: Boutique}
+                    service: {kind: database, name: stats-db}
+                    beneficiary: null
+                    member: null
+                    changes:
+                      - {path: /resources/memory, before: null, after: 24Gi}
+                    error:
+                      code: maximum_exceeded
+                      details:
+                        maximum: {memory: 16Gi}
+                        requested: {memory: 24Gi}
+                  - id: evt_01jfx9d2k7
+                    at: '2026-12-24T15:10:08.004Z'
+                    actor: {id: samira.benali@example.org, name: Samira Benali}
+                    action: quota.update
+                    outcome: allowed
+                    team: {id: donnees, name: Données}
+                    project: null
+                    service: null
+                    beneficiary: null
+                    member: null
+                    changes:
+                      - {path: /limit/memory, before: 64Gi, after: 96Gi}
+                    error: null
+                nextCursor: MDFqZng5ZDJrNw
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /audit-log/{entry}:
+    get:
+      operationId: getAuditEntry
+      tags: [audit log]
+      summary: Get one entry of the audit log
+      description: For the infra team.
+      parameters:
+        - name: entry
+          in: path
+          required: true
+          schema:
+            type: string
+          example: evt_01jfx7c5w1
+      responses:
+        '200':
+          description: The entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEntry'
+              example:
+                id: evt_01jfx7c5w1
+                at: '2026-12-24T13:22:41.900Z'
+                actor: {id: karim.haddad@example.org, name: Karim Haddad}
+                action: access.grant
+                outcome: allowed
+                team: {id: produit-web, name: Produit web}
+                project: {id: boutique, name: Boutique}
+                service: {kind: database, name: boutique-db}
+                beneficiary: {kind: Application, id: boutique-api, name: boutique-api}
+                member: null
+                changes:
+                  - {path: /role, before: read, after: write}
+                error: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /audit-log-summary:
+    get:
+      operationId: summarizeAuditLog
+      tags: [audit log]
+      summary: Count the entries of a period
+      description: |
+        For the infra team. The filters are those of `listAuditEntries`.
+
+        With a `from` 24 hours ago, `facets.error` tells what was refused during the last day, and why.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Entries at or after this time.
+          schema:
+            $ref: '#/components/schemas/Moment'
+          example: '2026-12-24T09:00:00Z'
+        - $ref: '#/components/parameters/To'
+        - name: parts
+          in: query
+          description: In how many equal parts the timeline cuts the period.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 48
+          example: 4
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/OutcomeFilter'
+        - $ref: '#/components/parameters/ErrorFilter'
+        - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/TeamFilter'
+        - $ref: '#/components/parameters/ActorFilter'
+        - $ref: '#/components/parameters/ResourceFilter'
+      responses:
+        '200':
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditSummary'
+              example:
+                from: '2026-12-24T09:00:00Z'
+                to: '2026-12-25T09:00:00Z'
+                total: {allowed: 9, refused: 2, failed: 1}
+                timeline:
+                  - {allowed: 4, refused: 1, failed: 0}
+                  - {allowed: 3, refused: 0, failed: 1}
+                  - {allowed: 0, refused: 0, failed: 0}
+                  - {allowed: 2, refused: 1, failed: 0}
+                facets:
+                  outcome:
+                    - {value: allowed, name: null, count: 9}
+                    - {value: refused, name: null, count: 2}
+                    - {value: failed, name: null, count: 1}
+                  error:
+                    - {value: forbidden, name: null, count: 1}
+                    - {value: maximum_exceeded, name: null, count: 1}
+                    - {value: unavailable, name: null, count: 1}
+                  action:
+                    - {value: service.create, name: null, count: 7}
+                    - {value: access.grant, name: null, count: 5}
+                  team:
+                    - {value: produit-web, name: Produit web, count: 10}
+                    - {value: donnees, name: Données, count: 2}
+                  actor:
+                    - {value: karim.haddad@example.org, name: Karim Haddad, count: 8}
+                    - {value: tom.nguyen@example.org, name: Tom Nguyen, count: 4}
+                  resource:
+                    - {value: boutique-db, name: boutique-db, count: 12}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /projects/{project}/audit-log:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    get:
+      operationId: listProjectAuditEntries
+      tags: [audit log]
+      summary: Read what changed in a project, the most recent first
+      description: For members. Only the changes that were made, without the refusals and the failures.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+              example:
+                items:
+                  - id: evt_01jfx7c5w1
+                    at: '2026-12-24T13:22:41.900Z'
+                    actor: {id: karim.haddad@example.org, name: Karim Haddad}
+                    action: access.grant
+                    outcome: allowed
+                    team: {id: produit-web, name: Produit web}
+                    project: {id: boutique, name: Boutique}
+                    service: {kind: database, name: boutique-db}
+                    beneficiary: {kind: Application, id: boutique-api, name: boutique-api}
+                    member: null
+                    changes:
+                      - {path: /role, before: read, after: write}
+                    error: null
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+components:
+  securitySchemes:
+    ferriskey:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token from FerrisKey. It gives the identity of the person and whether they are in the infra team.
+
+  parameters:
+    Project:
+      name: project
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: boutique
+    Service:
+      name: name
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: boutique-db
+    Team:
+      name: team
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: produit-web
+    Cursor:
+      name: cursor
+      in: query
+      description: |
+        The `nextCursor` of the previous page, sent with the same filters. New entries do not move the pages.
+      schema:
+        type: string
+      example: MDFqZng5ZDJrNw
+    Limit:
+      name: limit
+      in: query
+      description: The most entries in a page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 50
+      example: 50
+    To:
+      name: to
+      in: query
+      description: Entries before this time. Without it, now.
+      schema:
+        $ref: '#/components/schemas/Moment'
+      example: '2026-12-25T09:00:00Z'
+    Search:
+      name: search
+      in: query
+      description: |
+        Words that must all be in the actor, the action, the resource, the team or the identifier of the
+        entry, without regard to case or accents.
+      schema:
+        type: string
+        maxLength: 200
+      example: boutique
+    OutcomeFilter:
+      name: outcome
+      in: query
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/Outcome'
+      example: [refused, failed]
+    ErrorFilter:
+      name: error
+      in: query
+      description: Why the change was refused or failed.
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/ErrorCode'
+      example: [forbidden]
+    ActionFilter:
+      name: action
+      in: query
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/AuditAction'
+      example: [service.create]
+    TeamFilter:
+      name: team
+      in: query
+      description: Identifiers or names, without regard to case or accents.
+      schema:
+        type: array
+        items:
+          type: string
+      example: [Produit web]
+    ActorFilter:
+      name: actor
+      in: query
+      description: Identities or names, without regard to case or accents.
+      schema:
+        type: array
+        items:
+          type: string
+      example: [Tom Nguyen]
+    ResourceFilter:
+      name: resource
+      in: query
+      description: |
+        Names, without regard to case or accents. The resource of an entry is its service, or else its
+        project, or else its team.
+      schema:
+        type: array
+        items:
+          type: string
+      example: [boutique-db]
+
+  responses:
+    Services:
+      description: The services, sorted by project then by name.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items]
+            properties:
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Service'
+          example:
+            items:
+              - kind: database
+                project: boutique
+                name: boutique-db
+                version: '18'
+                copies: 1
+                readyCopies: 1
+                resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+                usage: {cpu: 120m, memory: 1843Mi, storage: 12Gi, measuredAt: '2026-12-25T09:10:00Z'}
+                availability: online
+                lastRequest: {state: applied, reason: null}
+                backup: {state: confirmed, lastBackupAt: '2026-12-25T03:00:00Z'}
+                createdAt: '2026-11-03T08:20:11Z'
+              - kind: database
+                project: boutique
+                name: catalogue-db
+                version: '17'
+                copies: 2
+                readyCopies: 2
+                resources: {cpu: '1', memory: 2Gi, storage: 20Gi}
+                usage: null
+                availability: online
+                lastRequest: {state: refused, reason: refused_by_platform}
+                backup: {state: missing, lastBackupAt: null}
+                createdAt: '2026-10-12T13:41:02Z'
+    ServiceDetails:
+      description: The service.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ServiceDetails'
+          example:
+            kind: database
+            project: boutique
+            name: boutique-db
+            version: '18'
+            copies: 1
+            readyCopies: 1
+            resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+            usage: {cpu: 120m, memory: 1843Mi, storage: 12Gi, measuredAt: '2026-12-25T09:10:00Z'}
+            availability: online
+            lastRequest: {state: applied, reason: null}
+            backup: {state: confirmed, lastBackupAt: '2026-12-25T03:00:00Z'}
+            createdAt: '2026-11-03T08:20:11Z'
+            createdBy: {id: karim.haddad@example.org, name: Karim Haddad}
+            endpoint: {host: boutique-db-rw.boutique.svc, port: 5432}
+            access:
+              state: confirmed
+              items:
+                - {kind: Application, id: boutique-api, name: boutique-api, role: write}
+                - {kind: User, id: lea.martin@example.org, name: Léa Martin, role: read}
+            backups: ['2026-12-25T03:00:00Z']
+            backupSettings: {enabled: true, schedule: 0 3 * * *, retentionDays: 14}
+            retainDays: 7
+            restoredFrom: null
+    Quota:
+      description: The quota of the team.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Quota'
+          example:
+            team: {id: produit-web, name: Produit web}
+            limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
+            used: {cpu: '5', memory: 10Gi, storage: 110Gi}
+            consumers:
+              - project: boutique
+                kind: database
+                name: boutique-db
+                deleted: false
+                resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
+              - project: boutique
+                kind: database
+                name: catalogue-db
+                deleted: false
+                resources: {cpu: '2', memory: 4Gi, storage: 40Gi}
+              - project: boutique
+                kind: database
+                name: stats-db
+                deleted: true
+                resources: {cpu: '1', memory: 2Gi, storage: 20Gi}
+    LastOwner:
+      description: '`last_owner`. A team always has an owner.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: last_owner
+            message: Give the owner role to someone else first.
+            status: 409
+            details: {}
+    InvalidRequest:
+      description: '`invalid_request`. The details say which fields to correct.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: invalid_request
+            message: The request is not valid.
+            status: 400
+            details:
+              fields:
+                - path: /name
+                  problem: Use 1 to 63 lowercase letters, digits or hyphens.
+    Unauthenticated:
+      description: '`unauthenticated`. The token is missing, invalid or expired.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: unauthenticated
+            message: Sign in to continue.
+            status: 401
+            details: {}
+    Forbidden:
+      description: '`forbidden`. The role of the person does not allow it.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: forbidden
+            message: Your role does not allow this action.
+            status: 403
+            details: {}
+    NotFound:
+      description: '`not_found`. It does not exist, or the person does not belong to the team.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: not_found
+            message: Nothing was found here.
+            status: 404
+            details: {}
+    Failure:
+      description: '`unavailable` (503): try again later. `internal` (500): a bug in Calada.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unavailable:
+              value:
+                code: unavailable
+                message: The platform does not answer. Try again later.
+                status: 503
+                details: {}
+            internal:
+              value:
+                code: internal
+                message: Something went wrong in Calada.
+                status: 500
+                details: {}
+
+  examples:
+    QuotaExceeded:
+      summary: 4Gi of memory are missing
+      value:
+        code: quota_exceeded
+        message: The quota of the team Produit web lacks 4Gi of memory.
+        status: 409
+        details:
+          quota:
+            limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
+            used: {cpu: '10', memory: 20Gi, storage: 180Gi}
+            requested: {cpu: '4', memory: 16Gi, storage: 200Gi}
+            missing: {cpu: '0', memory: 4Gi, storage: '0'}
+    MaximumExceeded:
+      summary: Two copies of 12Gi, for a maximum of 16Gi
+      value:
+        code: maximum_exceeded
+        message: A database of this team can use 16Gi of memory at most, all copies included.
+        status: 409
+        details:
+          maximum: {memory: 16Gi}
+          requested: {memory: 24Gi}
+
+  schemas:
+    Identifier:
+      type: string
+      maxLength: 63
+      pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: It contains at least one letter or digit, from which the identifier is made.
+    Moment:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$'
+      description: A date and time in UTC.
+
+    Cpu:
+      type: string
+      maxLength: 16
+      pattern: '^([0-9]+m|[0-9]+(\.[0-9]{1,3})?)$'
+      description: CPU cores, for example "2" or "500m".
+    Memory:
+      type: string
+      maxLength: 16
+      pattern: '^[1-9][0-9]*(Mi|Gi|Ti)$'
+      description: Memory, for example "4Gi".
+    Storage:
+      type: string
+      maxLength: 16
+      pattern: '^[1-9][0-9]*(Mi|Gi|Ti)$'
+      description: Disk, for example "50Gi". It can grow but never shrink.
+    MemoryTotal:
+      type: string
+      maxLength: 16
+      pattern: '^(0|[1-9][0-9]*(Mi|Gi|Ti))$'
+      description: Memory, or "0".
+    StorageTotal:
+      type: string
+      maxLength: 16
+      pattern: '^(0|[1-9][0-9]*(Mi|Gi|Ti))$'
+      description: Disk, or "0".
+    Resources:
+      type: object
+      description: What each copy of a service reserves.
+      additionalProperties: false
+      required: [cpu, memory, storage]
+      properties:
+        cpu:
+          $ref: '#/components/schemas/Cpu'
+        memory:
+          $ref: '#/components/schemas/Memory'
+        storage:
+          $ref: '#/components/schemas/Storage'
+    ResourcesTotal:
+      type: object
+      description: A sum of resources. A service counts for its resources multiplied by its copies.
+      additionalProperties: false
+      required: [cpu, memory, storage]
+      properties:
+        cpu:
+          $ref: '#/components/schemas/Cpu'
+        memory:
+          $ref: '#/components/schemas/MemoryTotal'
+        storage:
+          $ref: '#/components/schemas/StorageTotal'
+    OneResource:
+      type: object
+      description: An amount of one resource.
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
+      properties:
+        cpu:
+          $ref: '#/components/schemas/Cpu'
+        memory:
+          $ref: '#/components/schemas/Memory'
+        storage:
+          $ref: '#/components/schemas/Storage'
+
+    Error:
+      type: object
+      required: [code, message, status, details]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: In English, for developers. Clients write their own text from the code.
+        status:
+          type: integer
+          description: The HTTP status.
+        details:
+          $ref: '#/components/schemas/ErrorDetails'
+      allOf:
+        - if: {properties: {code: {const: invalid_request}}}
+          then: {properties: {details: {required: [fields]}}}
+        - if: {properties: {code: {const: name_taken}}}
+          then: {properties: {details: {required: [takenBy]}}}
+        - if: {properties: {code: {const: quota_exceeded}}}
+          then: {properties: {details: {required: [quota]}}}
+        - if: {properties: {code: {const: maximum_exceeded}}}
+          then: {properties: {details: {required: [maximum, requested]}}}
+        - if: {properties: {code: {const: limit_below_usage}}}
+          then: {properties: {details: {required: [used]}}}
+        - if: {properties: {code: {const: capacity_exceeded}}}
+          then: {properties: {details: {required: [capacity]}}}
+    ErrorCode:
+      type: string
+      description: |
+        | Code | Status | Meaning |
+        |---|---|---|
+        | `invalid_request` | 400 | A field is missing, unknown or malformed |
+        | `unauthenticated` | 401 | The token is missing, invalid or expired |
+        | `forbidden` | 403 | The role does not allow it |
+        | `not_found` | 404 | It does not exist, or not for this person |
+        | `name_taken` | 409 | Something else has this name |
+        | `quota_exceeded` | 409 | The quota of the team is too small |
+        | `maximum_exceeded` | 409 | A rule of the team limits the size of a service |
+        | `storage_shrink` | 409 | Storage can grow but never shrink |
+        | `backup_missing` | 409 | No confirmed backup can be restored |
+        | `limit_below_usage` | 409 | The team already uses more than this quota |
+        | `capacity_exceeded` | 409 | The platform does not have enough left for this quota |
+        | `last_owner` | 409 | A team always has an owner |
+        | `internal` | 500 | A bug in Calada |
+        | `unavailable` | 503 | The platform does not answer |
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - name_taken
+        - quota_exceeded
+        - maximum_exceeded
+        - storage_shrink
+        - backup_missing
+        - limit_below_usage
+        - capacity_exceeded
+        - last_owner
+        - internal
+        - unavailable
+    ErrorDetails:
+      type: object
+      description: Empty, unless the code says otherwise.
+      additionalProperties: false
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          description: With `invalid_request`.
+          items:
+            type: object
+            required: [path, problem]
+            properties:
+              path:
+                type: string
+                description: JSON Pointer to the field in the request body, or the name of the parameter.
+              problem:
+                type: string
+                description: In English, for developers.
+        takenBy:
+          type: string
+          enum: [service, deleted_service, project, team, organization]
+          description: With `name_taken`.
+        quota:
+          description: With `quota_exceeded`.
+          $ref: '#/components/schemas/QuotaShortage'
+        maximum:
+          description: With `maximum_exceeded`. The most a service can use, all copies included.
+          $ref: '#/components/schemas/OneResource'
+        requested:
+          description: With `maximum_exceeded`. What the service would use, all copies included.
+          $ref: '#/components/schemas/OneResource'
+        used:
+          description: With `limit_below_usage`. What the team uses.
+          $ref: '#/components/schemas/ResourcesTotal'
+        capacity:
+          description: With `capacity_exceeded`.
+          $ref: '#/components/schemas/CapacityShortage'
+    QuotaShortage:
+      type: object
+      required: [limit, used, requested, missing]
+      properties:
+        limit:
+          description: The quota of the team.
+          $ref: '#/components/schemas/ResourcesTotal'
+        used:
+          description: What the team uses before the change.
+          $ref: '#/components/schemas/ResourcesTotal'
+        requested:
+          description: What the change adds, all copies included.
+          $ref: '#/components/schemas/ResourcesTotal'
+        missing:
+          description: What the quota lacks. "0" for a resource that is sufficient.
+          $ref: '#/components/schemas/ResourcesTotal'
+
+    CapacityShortage:
+      type: object
+      required: [available, requested, missing]
+      properties:
+        available:
+          description: What the platform has not given to any team yet.
+          $ref: '#/components/schemas/ResourcesTotal'
+        requested:
+          description: What the change adds to the quota of the team.
+          $ref: '#/components/schemas/ResourcesTotal'
+        missing:
+          description: What the platform lacks. "0" for a resource that is sufficient.
+          $ref: '#/components/schemas/ResourcesTotal'
+
+    PersonId:
+      type: string
+      minLength: 1
+      maxLength: 253
+      description: The identity in FerrisKey, also used to give access to a service.
+    Person:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/PersonId'
+        name:
+          type: string
+    Session:
+      type: object
+      required: [person, infra]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        infra:
+          type: boolean
+          description: Whether the person is in the infra team.
+    Role:
+      type: string
+      enum: [owner, developer, viewer]
+      description: |
+        `owner` manages the team, `developer` creates, changes and deletes services, `viewer` only looks.
+    TeamRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+    Organization:
+      type: object
+      description: A group of teams, for display only. It gives no right.
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+    Project:
+      type: object
+      required: [id, name, team, organization, role]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        team:
+          $ref: '#/components/schemas/TeamRef'
+        organization:
+          $ref: '#/components/schemas/Organization'
+        role:
+          description: The role of the person in the team. `null` for the infra team, outside its own teams.
+          oneOf:
+            - $ref: '#/components/schemas/Role'
+            - type: 'null'
+    CreateProject:
+      type: object
+      additionalProperties: false
+      required: [team, name]
+      properties:
+        team:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+
+    Member:
+      type: object
+      required: [person, role]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        role:
+          $ref: '#/components/schemas/Role'
+    Team:
+      type: object
+      required: [id, name, organization, projects, members]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        organization:
+          $ref: '#/components/schemas/Organization'
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectRef'
+        members:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Member'
+    ProjectRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+    CreateTeam:
+      type: object
+      additionalProperties: false
+      required: [name, organization, project, owner]
+      properties:
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        organization:
+          oneOf:
+            - title: ExistingOrganization
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id:
+                  $ref: '#/components/schemas/Identifier'
+            - title: NewOrganization
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  $ref: '#/components/schemas/DisplayName'
+        project:
+          type: object
+          additionalProperties: false
+          required: [name]
+          properties:
+            name:
+              $ref: '#/components/schemas/DisplayName'
+        owner:
+          $ref: '#/components/schemas/PersonId'
+
+    Quota:
+      type: object
+      required: [team, limit, used, consumers]
+      properties:
+        team:
+          $ref: '#/components/schemas/TeamRef'
+        limit:
+          $ref: '#/components/schemas/ResourcesTotal'
+        used:
+          description: The sum of the consumers.
+          $ref: '#/components/schemas/ResourcesTotal'
+        consumers:
+          type: array
+          description: Every service of the team, and the deleted ones whose data still exists.
+          items:
+            $ref: '#/components/schemas/Consumer'
+    Consumer:
+      type: object
+      required: [project, kind, name, deleted, resources]
+      properties:
+        project:
+          $ref: '#/components/schemas/Identifier'
+        kind:
+          $ref: '#/components/schemas/ServiceKind'
+        name:
+          $ref: '#/components/schemas/Identifier'
+        deleted:
+          type: boolean
+        resources:
+          description: All copies included.
+          $ref: '#/components/schemas/ResourcesTotal'
+    RuleMode:
+      type: string
+      enum: [free, limited]
+      description: '`free`: only the quota limits the team. `limited`: the maximum applies too.'
+    Rule:
+      type: object
+      required: [kind, mode, maximum]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ServiceKind'
+        mode:
+          $ref: '#/components/schemas/RuleMode'
+        maximum:
+          description: The most one service can use, all copies included. Ignored when the mode is `free`.
+          $ref: '#/components/schemas/OneResource'
+    SetRule:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/RuleMode'
+        maximum:
+          description: Without it, the maximum does not change.
+          $ref: '#/components/schemas/OneResource'
+
+    CatalogEntry:
+      oneOf:
+        - $ref: '#/components/schemas/AvailableEntry'
+        - $ref: '#/components/schemas/UnavailableEntry'
+      discriminator:
+        propertyName: availability
+        mapping:
+          available: '#/components/schemas/AvailableEntry'
+          soon: '#/components/schemas/UnavailableEntry'
+          on_request: '#/components/schemas/UnavailableEntry'
+    CatalogText:
+      type: object
+      required: [category, title, summary, keywords]
+      properties:
+        category:
+          type: string
+          enum: [data, storage, applications, messaging, ai, security]
+        title:
+          type: string
+        summary:
+          type: string
+        keywords:
+          type: array
+          description: Words that find the entry in a search.
+          items:
+            type: string
+    AvailableEntry:
+      allOf:
+        - $ref: '#/components/schemas/CatalogText'
+        - type: object
+          required: [availability, id, suggestedName, sizes, fields]
+          properties:
+            availability:
+              const: available
+            id:
+              $ref: '#/components/schemas/ServiceKind'
+            suggestedName:
+              $ref: '#/components/schemas/Identifier'
+            sizes:
+              type: object
+              required: [small, medium, large]
+              properties:
+                small:
+                  $ref: '#/components/schemas/Resources'
+                medium:
+                  $ref: '#/components/schemas/Resources'
+                large:
+                  $ref: '#/components/schemas/Resources'
+            fields:
+              type: array
+              description: The settings to ask for, in this order.
+              items:
+                $ref: '#/components/schemas/CatalogField'
+    UnavailableEntry:
+      allOf:
+        - $ref: '#/components/schemas/CatalogText'
+        - type: object
+          required: [availability, id]
+          properties:
+            availability:
+              type: string
+              enum: [soon, on_request]
+            id:
+              type: string
+    CatalogField:
+      oneOf:
+        - $ref: '#/components/schemas/ChoiceField'
+        - $ref: '#/components/schemas/TextField'
+        - $ref: '#/components/schemas/ToggleField'
+      discriminator:
+        propertyName: type
+        mapping:
+          choice: '#/components/schemas/ChoiceField'
+          text: '#/components/schemas/TextField'
+          toggle: '#/components/schemas/ToggleField'
+    FieldPath:
+      type: string
+      pattern: '^(/[A-Za-z]+)+$'
+      description: Where the value goes in the body of `createService`, as a JSON Pointer.
+    ChoiceField:
+      type: object
+      required: [type, path, label, initial, options]
+      properties:
+        type:
+          const: choice
+        path:
+          $ref: '#/components/schemas/FieldPath'
+        label:
+          type: string
+        initial:
+          type: string
+        options:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [value, label]
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+    TextField:
+      type: object
+      required: [type, path, label, example]
+      properties:
+        type:
+          const: text
+        path:
+          $ref: '#/components/schemas/FieldPath'
+        label:
+          type: string
+        example:
+          type: string
+    ToggleField:
+      type: object
+      required: [type, path, label, hint, initial, dailyAtUtcHour]
+      properties:
+        type:
+          const: toggle
+        path:
+          $ref: '#/components/schemas/FieldPath'
+        label:
+          type: string
+        hint:
+          type: string
+        initial:
+          type: boolean
+        dailyAtUtcHour:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 23
+          description: The hour of the action that the setting turns on every day, if there is one.
+
+    ServiceKind:
+      type: string
+      enum: [database]
+    Service:
+      oneOf:
+        - $ref: '#/components/schemas/Database'
+      discriminator:
+        propertyName: kind
+        mapping:
+          database: '#/components/schemas/Database'
+    ServiceDetails:
+      oneOf:
+        - $ref: '#/components/schemas/DatabaseDetails'
+      discriminator:
+        propertyName: kind
+        mapping:
+          database: '#/components/schemas/DatabaseDetails'
+    CreateService:
+      oneOf:
+        - $ref: '#/components/schemas/CreateDatabase'
+      discriminator:
+        propertyName: kind
+        mapping:
+          database: '#/components/schemas/CreateDatabase'
+    Version:
+      type: string
+      enum: ['17', '18']
+      description: PostgreSQL major version.
+    Copies:
+      type: integer
+      minimum: 1
+      maximum: 5
+      description: Number of copies. Use 2 or more to survive the loss of a machine.
+    RetainDays:
+      type: integer
+      minimum: 0
+      maximum: 90
+      description: Days during which the service can be recovered after its deletion.
+    Database:
+      type: object
+      required:
+        - kind
+        - project
+        - name
+        - version
+        - copies
+        - readyCopies
+        - resources
+        - usage
+        - availability
+        - lastRequest
+        - backup
+        - createdAt
+      properties:
+        kind:
+          const: database
+        project:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/Identifier'
+        version:
+          $ref: '#/components/schemas/Version'
+        copies:
+          $ref: '#/components/schemas/Copies'
+        readyCopies:
+          type: integer
+          minimum: 0
+          description: Number of copies that run now.
+        resources:
+          $ref: '#/components/schemas/Resources'
+        usage:
+          description: '`null` until the platform has measured the service.'
+          oneOf:
+            - $ref: '#/components/schemas/Usage'
+            - type: 'null'
+        availability:
+          $ref: '#/components/schemas/Availability'
+        lastRequest:
+          $ref: '#/components/schemas/LastRequest'
+        backup:
+          $ref: '#/components/schemas/Backup'
+        createdAt:
+          $ref: '#/components/schemas/Moment'
+    DatabaseDetails:
+      allOf:
+        - $ref: '#/components/schemas/Database'
+        - type: object
+          required:
+            - createdBy
+            - endpoint
+            - access
+            - backups
+            - backupSettings
+            - retainDays
+            - restoredFrom
+          properties:
+            createdBy:
+              description: '`null` when the service was not created through Calada.'
+              oneOf:
+                - $ref: '#/components/schemas/Person'
+                - type: 'null'
+            endpoint:
+              description: Where to reach the service from inside the platform. `null` until it exists.
+              oneOf:
+                - $ref: '#/components/schemas/Endpoint'
+                - type: 'null'
+            access:
+              $ref: '#/components/schemas/AccessList'
+            backups:
+              type: array
+              description: |
+                The confirmed backups that can be restored, the most recent first. For now, the platform only
+                reports the last one.
+              items:
+                $ref: '#/components/schemas/Moment'
+            backupSettings:
+              $ref: '#/components/schemas/BackupSettings'
+            retainDays:
+              $ref: '#/components/schemas/RetainDays'
+            restoredFrom:
+              description: The backup this database was created from, if there is one.
+              oneOf:
+                - $ref: '#/components/schemas/RestoredFrom'
+                - type: 'null'
+    CreateDatabase:
+      type: object
+      additionalProperties: false
+      required: [kind, name, version, resources]
+      properties:
+        kind:
+          const: database
+        name:
+          $ref: '#/components/schemas/Identifier'
+        version:
+          $ref: '#/components/schemas/Version'
+        resources:
+          $ref: '#/components/schemas/Resources'
+        copies:
+          default: 1
+          $ref: '#/components/schemas/Copies'
+        backupSettings:
+          $ref: '#/components/schemas/NewBackupSettings'
+        retainDays:
+          default: 7
+          $ref: '#/components/schemas/RetainDays'
+        restoreFrom:
+          $ref: '#/components/schemas/RestoreFrom'
+    UpdateService:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        resources:
+          $ref: '#/components/schemas/Resources'
+        copies:
+          $ref: '#/components/schemas/Copies'
+        backupSettings:
+          description: For databases only.
+          $ref: '#/components/schemas/BackupSettings'
+        retainDays:
+          $ref: '#/components/schemas/RetainDays'
+    DeletedService:
+      type: object
+      required: [kind, project, name, version, copies, resources, deletedAt, recoverableUntil]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ServiceKind'
+        project:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/Identifier'
+        version:
+          $ref: '#/components/schemas/Version'
+        copies:
+          $ref: '#/components/schemas/Copies'
+        resources:
+          $ref: '#/components/schemas/Resources'
+        deletedAt:
+          $ref: '#/components/schemas/Moment'
+        recoverableUntil:
+          description: |
+            When the data will be erased, which frees the quota. `null` when no date is confirmed: the data
+            stays and keeps counting.
+          oneOf:
+            - $ref: '#/components/schemas/Moment'
+            - type: 'null'
+    Usage:
+      type: object
+      description: What the service really uses, as last measured. `null` for what is not measured.
+      required: [cpu, memory, storage, measuredAt]
+      properties:
+        cpu:
+          oneOf:
+            - $ref: '#/components/schemas/Cpu'
+            - type: 'null'
+        memory:
+          oneOf:
+            - $ref: '#/components/schemas/MemoryTotal'
+            - type: 'null'
+        storage:
+          oneOf:
+            - $ref: '#/components/schemas/StorageTotal'
+            - type: 'null'
+        measuredAt:
+          $ref: '#/components/schemas/Moment'
+    Availability:
+      type: string
+      enum: [online, starting, failed, unknown]
+      description: '`unknown` when the platform does not say.'
+    LastRequest:
+      type: object
+      description: |
+        What became of the last change. A refused change leaves a running service as it was. `unknown` when
+        the platform does not say.
+      required: [state, reason]
+      properties:
+        state:
+          type: string
+          enum: [pending, applied, refused, unknown]
+        reason:
+          description: Set when the change is refused.
+          oneOf:
+            - $ref: '#/components/schemas/RefusalReason'
+            - type: 'null'
+      if: {properties: {state: {const: refused}}}
+      then: {properties: {reason: {type: string}}}
+      else: {properties: {reason: {type: 'null'}}}
+    RefusalReason:
+      type: string
+      description: '`refused_by_platform` covers every other reason.'
+      enum:
+        - version_not_available
+        - upgrade_not_available
+        - restore_not_available
+        - name_taken
+        - refused_by_platform
+    Backup:
+      type: object
+      description: |
+        Only `confirmed` means that the database is backed up.
+
+        | State | Meaning |
+        |---|---|
+        | `confirmed` | The platform confirms the last backup |
+        | `missing` | No backup, a failed backup, or backups turned off |
+        | `unconfirmed` | The platform has not said anything yet |
+      required: [state, lastBackupAt]
+      properties:
+        state:
+          type: string
+          enum: [confirmed, missing, unconfirmed]
+        lastBackupAt:
+          description: The last backup that succeeded. With `missing`, it is an old one.
+          oneOf:
+            - $ref: '#/components/schemas/Moment'
+            - type: 'null'
+      allOf:
+        - if: {properties: {state: {const: confirmed}}}
+          then: {properties: {lastBackupAt: {type: string}}}
+        - if: {properties: {state: {const: unconfirmed}}}
+          then: {properties: {lastBackupAt: {type: 'null'}}}
+    BackupSchedule:
+      type: string
+      maxLength: 64
+      pattern: '^\S+( \S+){4}$'
+      description: Cron expression with five fields, in UTC.
+    BackupRetentionDays:
+      type: integer
+      minimum: 1
+      maximum: 365
+      description: Days during which a backup is kept.
+    NewBackupSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          default: true
+        schedule:
+          default: 0 3 * * *
+          $ref: '#/components/schemas/BackupSchedule'
+        retentionDays:
+          default: 14
+          $ref: '#/components/schemas/BackupRetentionDays'
+    BackupSettings:
+      type: object
+      description: What was asked for. It does not mean that a backup exists.
+      additionalProperties: false
+      required: [enabled, schedule, retentionDays]
+      properties:
+        enabled:
+          type: boolean
+        schedule:
+          $ref: '#/components/schemas/BackupSchedule'
+        retentionDays:
+          $ref: '#/components/schemas/BackupRetentionDays'
+    RestoreFrom:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          description: The source database, in the same project.
+          $ref: '#/components/schemas/Identifier'
+        at:
+          description: |
+            Restores the last confirmed backup taken at or before this time. Without it, the most recent one.
+          $ref: '#/components/schemas/Moment'
+    RestoredFrom:
+      type: object
+      required: [name, at]
+      properties:
+        name:
+          $ref: '#/components/schemas/Identifier'
+        at:
+          description: The time that was asked for. `null` for the most recent backup.
+          oneOf:
+            - $ref: '#/components/schemas/Moment'
+            - type: 'null'
+    Endpoint:
+      type: object
+      required: [host, port]
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+    BeneficiaryKind:
+      type: string
+      enum: [User, Group, Application, Agent]
+    BeneficiaryId:
+      type: string
+      minLength: 1
+      maxLength: 253
+      description: The identity of a person, or the name of a group, an application or an agent.
+    AccessRole:
+      type: string
+      enum: [read, write, admin]
+    AccessList:
+      type: object
+      required: [state, items]
+      properties:
+        state:
+          type: string
+          enum: [confirmed, inactive, unconfirmed]
+          description: |
+            `inactive` when the platform says that the accesses have no effect, `unconfirmed` when it does
+            not say anything.
+        items:
+          type: array
+          maxItems: 100
+          description: Nobody else can use the service.
+          items:
+            $ref: '#/components/schemas/Access'
+    Access:
+      type: object
+      required: [kind, id, name, role]
+      properties:
+        kind:
+          $ref: '#/components/schemas/BeneficiaryKind'
+        id:
+          $ref: '#/components/schemas/BeneficiaryId'
+        name:
+          type: string
+          description: The name to display.
+        role:
+          $ref: '#/components/schemas/AccessRole'
+
+    Platform:
+      type: object
+      required: [machines, memoryHistory]
+      properties:
+        machines:
+          type: array
+          description: Sorted by name. A machine that is offline offers nothing.
+          items:
+            $ref: '#/components/schemas/Machine'
+        memoryHistory:
+          type: array
+          description: |
+            The memory reserved by the services, once a day at 00:00 UTC, oldest first. It covers 30 days at
+            most, and a day that was not recorded is missing.
+          items:
+            type: object
+            required: [at, used]
+            properties:
+              at:
+                $ref: '#/components/schemas/Moment'
+              used:
+                $ref: '#/components/schemas/MemoryTotal'
+    Machine:
+      type: object
+      required: [name, online, capacity, used]
+      properties:
+        name:
+          type: string
+        online:
+          type: boolean
+        capacity:
+          description: What it offers when it is online.
+          $ref: '#/components/schemas/ResourcesTotal'
+        used:
+          description: What the services reserve on it.
+          $ref: '#/components/schemas/ResourcesTotal'
+
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextCursor:
+          type: [string, 'null']
+          description: To get the next page. `null` on the last one.
+    AuditEntry:
+      type: object
+      required:
+        - id
+        - at
+        - actor
+        - action
+        - outcome
+        - team
+        - project
+        - service
+        - beneficiary
+        - member
+        - changes
+        - error
+      properties:
+        id:
+          type: string
+        at:
+          $ref: '#/components/schemas/Moment'
+        actor:
+          $ref: '#/components/schemas/Person'
+        action:
+          $ref: '#/components/schemas/AuditAction'
+        outcome:
+          $ref: '#/components/schemas/Outcome'
+        team:
+          description: '`null` when a team could not be created.'
+          oneOf:
+            - $ref: '#/components/schemas/TeamRef'
+            - type: 'null'
+        project:
+          description: '`null` when the change is about a team.'
+          oneOf:
+            - $ref: '#/components/schemas/ProjectRef'
+            - type: 'null'
+        service:
+          description: '`null` when the change is about a project or a team.'
+          oneOf:
+            - $ref: '#/components/schemas/ServiceRef'
+            - type: 'null'
+        beneficiary:
+          description: Set when an access is given or removed.
+          oneOf:
+            - $ref: '#/components/schemas/Beneficiary'
+            - type: 'null'
+        member:
+          description: Set when a member is added, changed or removed.
+          oneOf:
+            - $ref: '#/components/schemas/Person'
+            - type: 'null'
+        changes:
+          type: array
+          description: What changed, or what was asked for when the change was not made.
+          items:
+            $ref: '#/components/schemas/Change'
+        error:
+          description: Why the change was refused or failed.
+          oneOf:
+            - $ref: '#/components/schemas/AuditError'
+            - type: 'null'
+      if: {properties: {outcome: {const: allowed}}}
+      then: {properties: {error: {type: 'null'}}}
+      else: {properties: {error: {type: object}}}
+    AuditAction:
+      type: string
+      description: '`service.restore` creates a database from a backup.'
+      enum:
+        - service.create
+        - service.restore
+        - service.update
+        - service.delete
+        - service.recover
+        - access.grant
+        - access.revoke
+        - project.create
+        - team.create
+        - member.set
+        - member.remove
+        - quota.update
+        - rule.update
+    Outcome:
+      type: string
+      enum: [allowed, refused, failed]
+      description: '`refused`: Calada said no. `failed`: the change was allowed but could not be made.'
+    ServiceRef:
+      type: object
+      required: [kind, name]
+      properties:
+        kind:
+          $ref: '#/components/schemas/ServiceKind'
+        name:
+          $ref: '#/components/schemas/Identifier'
+    Beneficiary:
+      type: object
+      required: [kind, id, name]
+      properties:
+        kind:
+          $ref: '#/components/schemas/BeneficiaryKind'
+        id:
+          $ref: '#/components/schemas/BeneficiaryId'
+        name:
+          type: string
+          description: The name to display.
+    Change:
+      type: object
+      required: [path, before, after]
+      properties:
+        path:
+          type: string
+          description: The field of the request, as a JSON Pointer.
+        before:
+          $ref: '#/components/schemas/ChangedValue'
+        after:
+          $ref: '#/components/schemas/ChangedValue'
+    ChangedValue:
+      type: [string, number, boolean, 'null']
+      description: '`null` when there is no value.'
+    AuditError:
+      type: object
+      description: The same code and details as in the answer to the person, except for `not_found`.
+      required: [code, details]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        details:
+          $ref: '#/components/schemas/ErrorDetails'
+    AuditSummary:
+      type: object
+      required: [from, to, total, timeline, facets]
+      properties:
+        from:
+          $ref: '#/components/schemas/Moment'
+        to:
+          $ref: '#/components/schemas/Moment'
+        total:
+          $ref: '#/components/schemas/OutcomeCount'
+        timeline:
+          type: array
+          description: The period cut in equal parts, oldest first.
+          items:
+            $ref: '#/components/schemas/OutcomeCount'
+        facets:
+          type: object
+          description: |
+            How many entries each value of a filter would keep. A filter does not change its own counts, so
+            that the other values stay offered. Every outcome is listed, and the 10 most frequent values of
+            the other filters.
+          required: [outcome, error, action, team, actor, resource]
+          properties:
+            outcome:
+              $ref: '#/components/schemas/Facet'
+            error:
+              $ref: '#/components/schemas/Facet'
+            action:
+              $ref: '#/components/schemas/Facet'
+            team:
+              $ref: '#/components/schemas/Facet'
+            actor:
+              $ref: '#/components/schemas/Facet'
+            resource:
+              $ref: '#/components/schemas/Facet'
+    OutcomeCount:
+      type: object
+      required: [allowed, refused, failed]
+      properties:
+        allowed:
+          type: integer
+          minimum: 0
+        refused:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+    Facet:
+      type: array
+      items:
+        type: object
+        required: [value, name, count]
+        properties:
+          value:
+            type: string
+            description: The value to send in the filter.
+          name:
+            type: [string, 'null']
+            description: The name to display. `null` when the value is a fixed word.
+          count:
+            type: integer
+            minimum: 0

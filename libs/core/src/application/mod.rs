@@ -1,14 +1,16 @@
 mod audit;
 mod directory;
+mod person;
 mod project;
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use calada_common::CoreError;
 use sqlx::PgPool;
+use tokio::sync::RwLock;
 
 use crate::{
-    domain::person::{Caller, InfraTeam, Person},
+    domain::person::{InfraTeam, PersonId},
     infrastructure::{kubernetes::KubernetesPlatform, postgres},
 };
 pub use directory::ImportUseCase;
@@ -18,6 +20,8 @@ pub struct CaladaUseCase {
     pool: PgPool,
     platform: KubernetesPlatform,
     infra: Arc<InfraTeam>,
+    /// The names already written, so that a request does not cost a write.
+    signed_in: Arc<RwLock<HashMap<PersonId, String>>>,
 }
 
 impl CaladaUseCase {
@@ -26,14 +30,11 @@ impl CaladaUseCase {
             pool,
             platform,
             infra: Arc::new(infra),
+            signed_in: Arc::default(),
         }
     }
 
     pub async fn readiness(&self) -> Result<(), CoreError> {
         postgres::ping(&self.pool).await
-    }
-
-    pub fn identify(&self, person: Person) -> Caller {
-        self.infra.identify(person)
     }
 }

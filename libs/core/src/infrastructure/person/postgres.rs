@@ -1,0 +1,30 @@
+use calada_common::CoreError;
+use calada_macros::repository;
+
+use crate::{
+    domain::person::{Person, ports::PersonRepository},
+    infrastructure::postgres::{SharedTx, map_sqlx_error},
+};
+
+#[repository(domain = Person, backend = Postgres)]
+pub struct PgPersonRepository<'tx> {
+    tx: SharedTx<'tx>,
+}
+
+impl PersonRepository for PgPersonRepository<'_> {
+    async fn save(&mut self, person: &Person) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.people (id, name) VALUES ($1, $2)
+            ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE people.name <> excluded.name
+            "#,
+            person.id.as_str(),
+            person.name,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+}

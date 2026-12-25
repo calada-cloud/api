@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO directory.people (id, name) VALUES ($1, $2)\n            ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE people.name <> excluded.name\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "884eeecde59f1189c198595fc108087ef589f661823467fb74ab836041d33290"
+}

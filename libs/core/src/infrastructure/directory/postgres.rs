@@ -2,11 +2,8 @@ use calada_common::CoreError;
 use calada_macros::repository;
 
 use crate::{
-    domain::{
-        directory::{DirectoryTeam, ports::DirectoryRepository},
-        identifier::Identifier,
-    },
-    infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
+    domain::directory::{DirectoryTeam, ports::DirectoryRepository},
+    infrastructure::postgres::{SharedTx, map_sqlx_error},
 };
 
 #[repository(domain = Directory, backend = Postgres)]
@@ -15,7 +12,7 @@ pub struct PgDirectoryRepository<'tx> {
 }
 
 impl DirectoryRepository for PgDirectoryRepository<'_> {
-    async fn replace(&mut self, entry: &DirectoryTeam) -> Result<(), CoreError> {
+    async fn save(&mut self, entry: &DirectoryTeam) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
         let team = entry.team.id.as_str();
         sqlx::query!(
@@ -59,14 +56,11 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
-        sqlx::query!("DELETE FROM directory.members WHERE team_id = $1", team)
-            .execute(&mut ***tx)
-            .await
-            .map_err(map_sqlx_error)?;
         sqlx::query!(
             r#"
             INSERT INTO directory.members (team_id, person_id, role)
             SELECT $1, * FROM unnest($2::text[], $3::text[])
+            ON CONFLICT (team_id, person_id) DO UPDATE SET role = excluded.role
             "#,
             team,
             &ids,
@@ -91,15 +85,13 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
-        sqlx::query!("DELETE FROM quotas.rules WHERE team_id = $1", team)
-            .execute(&mut ***tx)
-            .await
-            .map_err(map_sqlx_error)?;
         if let Some((resource, amount)) = entry.database_maximum {
             sqlx::query!(
                 r#"
                 INSERT INTO quotas.rules (team_id, service_kind, mode, maximum_resource, maximum_amount)
                 VALUES ($1, 'database', 'limited', $2, $3)
+                ON CONFLICT (team_id, service_kind) DO UPDATE SET mode = excluded.mode,
+                    maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
                 "#,
                 team,
                 resource.as_str(),
@@ -110,23 +102,5 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
             .map_err(map_sqlx_error)?;
         }
         Ok(())
-    }
-
-    async fn teams_other_than(
-        &mut self,
-        teams: &[Identifier],
-    ) -> Result<Vec<Identifier>, CoreError> {
-        let mut tx = self.tx.lock().await;
-        let teams = teams.iter().map(ToString::to_string).collect::<Vec<_>>();
-        sqlx::query_scalar!(
-            "SELECT id FROM directory.teams WHERE id <> ALL ($1) ORDER BY id",
-            &teams,
-        )
-        .fetch_all(&mut ***tx)
-        .await
-        .map_err(map_sqlx_error)?
-        .into_iter()
-        .map(|id| Identifier::try_from(id).map_err(invalid_row))
-        .collect()
     }
 }

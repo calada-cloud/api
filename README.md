@@ -39,7 +39,9 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 
 ## Teams
 
-Organizations, teams, members and quotas come from a YAML file. `calada-api import` replaces everything about the teams of the file. It does not touch the others: removing a team from the file does not remove its rights.
+Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role.
+
+`contract/calada.yaml` is a copy of the contract. The tests compare every answer of the API with it.
 
 ## Projects
 

@@ -27,9 +27,10 @@ utoipa.workspace = true
 utoipa-scalar.workspace = true
 
 [dev-dependencies]
-futures.workspace = true
 calada-auth = { workspace = true, features = ["testing"] }
 calada-core = { workspace = true, features = ["testing"] }
+futures.workspace = true
+jsonschema.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tower.workspace = true
