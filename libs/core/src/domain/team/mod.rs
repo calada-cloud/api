@@ -1,5 +1,6 @@
 pub mod ports;
 
+use calada_common::CoreError;
 use thiserror::Error;
 
 use super::{identifier::Identifier, person::Caller};
@@ -54,6 +55,16 @@ pub enum Access {
     Granted,
     Forbidden,
     Hidden,
+}
+
+impl Access {
+    pub fn into_result(self) -> Result<(), CoreError> {
+        match self {
+            Self::Granted => Ok(()),
+            Self::Forbidden => Err(CoreError::Forbidden),
+            Self::Hidden => Err(CoreError::Hidden),
+        }
+    }
 }
 
 pub fn may_create_projects(caller: &Caller, role: Option<Role>) -> Access {

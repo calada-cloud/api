@@ -57,7 +57,7 @@ async fn an_owner_creates_a_project_and_the_team_sees_it() {
             platform.audit().await[0],
             json!({
                 "actor": "karim", "action": "project.create", "outcome": "allowed",
-                "team": "produit-web", "project": "boutique-ete", "service": null, "error": null,
+                "team": "produit-web", "project": "boutique-ete", "service": null, "beneficiary": null, "error": null,
                 "changes": [
                     {"path": "/team", "before": null, "after": "produit-web"},
                     {"path": "/name", "before": null, "after": "Boutique été"},

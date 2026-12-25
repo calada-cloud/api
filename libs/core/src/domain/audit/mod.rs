@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{creation::ProjectRef, identifier::Identifier, person::Person, team::Team};
+use super::{
+    creation::ProjectRef, identifier::Identifier, person::Person, service::access::Beneficiary,
+    team::Team,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditAction {
@@ -13,6 +16,8 @@ pub enum AuditAction {
     ServiceCreate,
     ServiceUpdate,
     ServiceDelete,
+    AccessGrant,
+    AccessRevoke,
 }
 
 impl AuditAction {
@@ -22,6 +27,8 @@ impl AuditAction {
             Self::ServiceCreate => "service.create",
             Self::ServiceUpdate => "service.update",
             Self::ServiceDelete => "service.delete",
+            Self::AccessGrant => "access.grant",
+            Self::AccessRevoke => "access.revoke",
         }
     }
 }
@@ -70,6 +77,13 @@ impl Change {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditedBeneficiary<'a> {
+    pub beneficiary: &'a Beneficiary,
+    /// The name to display
+    pub name: &'a str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditEntry<'a> {
     pub id: Uuid,
@@ -79,5 +93,6 @@ pub struct AuditEntry<'a> {
     pub team: &'a Team,
     pub project: &'a ProjectRef,
     pub database: Option<&'a Identifier>,
+    pub beneficiary: Option<AuditedBeneficiary<'a>>,
     pub changes: &'a [Change],
 }

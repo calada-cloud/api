@@ -62,6 +62,7 @@ impl TryFrom<UpdateServiceRequest> for DatabasePatch {
             retain_days: request
                 .retain_days
                 .and_then(|days| problems.check("/retainDays", between(0, 90, days))),
+            access: None,
         };
         problems.into_result()?;
         if patch.is_empty() {

@@ -1,10 +1,13 @@
+mod access;
 pub mod create_service;
 pub mod delete_service;
 pub mod get_service;
+pub mod grant_access;
 pub mod list_all_services;
 pub mod list_services;
 mod request;
 pub mod response;
+pub mod revoke_access;
 pub mod update_service;
 
 use axum::Router;
@@ -15,6 +18,7 @@ use calada_handlers::{ApiError, AppState};
 use serde::Deserialize;
 
 pub const TAG: &str = "services";
+pub const ACCESS_TAG: &str = "access";
 
 #[derive(TypedPath, Deserialize)]
 #[typed_path("/projects/{project}/services", rejection(ApiError))]
@@ -37,6 +41,8 @@ pub fn router() -> Router<AppState> {
         .typed_get(get_service::handler)
         .typed_patch(update_service::handler)
         .typed_delete(delete_service::handler)
+        .typed_put(grant_access::handler)
+        .typed_delete(revoke_access::handler)
 }
 
 /// A name that cannot exist is not found, like any other.

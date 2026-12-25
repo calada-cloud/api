@@ -6,6 +6,7 @@ use crate::{
     domain::{
         audit::{AuditEntry, AuditOutcome, ports::AuditRepository},
         identifier::Identifier,
+        service::access::Beneficiary,
     },
     infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
 };
@@ -26,13 +27,15 @@ impl AuditRepository for PgAuditRepository<'_> {
         let error =
             error.map(|error| json!({"code": error.audited_code(), "details": error.details()}));
         let changes = serde_json::to_value(entry.changes).map_err(invalid_row)?;
+        let beneficiary = entry.beneficiary.map(|found| found.beneficiary);
         sqlx::query!(
             r#"
             INSERT INTO audit.entries
                 (id, actor_id, actor_name, action, outcome, team_id, team_name, project_id, project_name,
-                 changes, error, service_kind, service_name)
+                 changes, error, service_kind, service_name,
+                 beneficiary_kind, beneficiary_id, beneficiary_name)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12)
+                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12, $13, $14, $15)
             "#,
             entry.id,
             entry.actor.id.as_str(),
@@ -46,6 +49,9 @@ impl AuditRepository for PgAuditRepository<'_> {
             changes,
             error,
             entry.database.map(Identifier::as_str),
+            beneficiary.map(|beneficiary| beneficiary.kind().as_str()),
+            beneficiary.map(Beneficiary::id),
+            entry.beneficiary.map(|found| found.name),
         )
         .execute(&mut ***tx)
         .await

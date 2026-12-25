@@ -3,8 +3,8 @@ use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_services::{
-    self as services, create_service, delete_service, get_service, list_all_services,
-    list_services, update_service,
+    self as services, create_service, delete_service, get_service, grant_access, list_all_services,
+    list_services, revoke_access, update_service,
 };
 use utoipa::{
     Modify, OpenApi,
@@ -27,6 +27,8 @@ use utoipa::{
         get_service::handler,
         update_service::handler,
         delete_service::handler,
+        grant_access::handler,
+        revoke_access::handler,
     ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),
@@ -36,6 +38,7 @@ use utoipa::{
         (name = catalog::TAG, description = "What can be created"),
         (name = projects::TAG, description = "A project belongs to one team and contains services"),
         (name = services::TAG, description = "What runs in a project"),
+        (name = services::ACCESS_TAG, description = "Who can use a service"),
     )
 )]
 pub struct ApiDoc;

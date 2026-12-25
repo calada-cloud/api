@@ -247,6 +247,10 @@ impl Postgres {
         if let Some(retain_days) = patch.retain_days {
             spec.insert("deletion".into(), json!(DeletionSpec { retain_days }));
         }
+        if let Some(accesses) = &patch.access {
+            let accesses = accesses.iter().map(AccessSpec::from).collect::<Vec<_>>();
+            spec.insert("access".into(), json!(accesses));
+        }
         json!({"metadata": {"resourceVersion": revision}, "spec": spec})
     }
 
@@ -324,6 +328,16 @@ impl From<&BackupSettings> for BackupSpec {
             enabled: settings.enabled,
             schedule: settings.schedule.clone(),
             retention_days: settings.retention_days,
+        }
+    }
+}
+
+impl From<&Access> for AccessSpec {
+    fn from(access: &Access) -> Self {
+        Self {
+            kind: access.kind.clone(),
+            name: access.id.clone(),
+            role: access.role.clone(),
         }
     }
 }
