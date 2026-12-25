@@ -70,6 +70,15 @@ pub enum Decision<T> {
     Refused(CoreError),
 }
 
+impl<T> From<Result<T, CoreError>> for Decision<T> {
+    fn from(result: Result<T, CoreError>) -> Self {
+        match result {
+            Ok(value) => Self::Allowed(value),
+            Err(refusal) => Self::Refused(refusal),
+        }
+    }
+}
+
 impl<T> Decision<T> {
     pub fn into_result(self) -> Result<T, CoreError> {
         match self {

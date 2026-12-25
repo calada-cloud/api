@@ -8,6 +8,7 @@ use calada_core::domain::{
 use calada_handlers::{
     ApiError, ApiErrorResponse, AppState,
     body::{Body, Problems},
+    to_the_end,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -60,11 +61,7 @@ pub async fn handler(
     Body(request): Body<CreateProjectRequest>,
 ) -> Result<(StatusCode, Json<ProjectResponse>), ApiError> {
     let command = CreateProject::try_from(request)?;
-    // A client that hangs up must not interrupt a creation half-way.
-    let creation =
-        tokio::spawn(async move { state.usecase.create_project(&caller, command).await });
-    let project = creation
-        .await
-        .map_err(|error| CoreError::Internal(format!("creating a project: {error}")))??;
+    let creation = async move { state.usecase.create_project(&caller, command).await };
+    let project = to_the_end(creation).await?;
     Ok((StatusCode::CREATED, Json(project.into())))
 }

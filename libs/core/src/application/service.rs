@@ -8,7 +8,9 @@ use crate::domain::{
     person::{Caller, Person, ports::PersonRepository},
     project::Project,
     service::{
-        Availability, CreateDatabase, CreationMark, Database, DatabaseDetails, LastRequest,
+        Availability, CreateDatabase, CreationMark, Database, DatabaseDetails, DatabasePatch,
+        LastRequest,
+        change::ServiceChange,
         creation::{ReservedDatabase, ServiceCreation},
         ports::Databases,
     },
@@ -68,6 +70,64 @@ impl CaladaUseCase {
             created_by: Some(creation.actor),
             access_names: Vec::new(),
         })
+    }
+
+    pub async fn update_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+        patch: &DatabasePatch,
+    ) -> Result<DatabaseDetails, CoreError> {
+        let changed = self.change_database(caller, project, name, patch).await?;
+        self.with_names(changed.into_result()?).await
+    }
+
+    pub async fn delete_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<(), CoreError> {
+        let removed = self.remove_database(caller, project, name).await?;
+        removed.into_result()
+    }
+
+    #[transactional(project, quota, creation, audit)]
+    async fn change_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+        patch: &DatabasePatch,
+    ) -> Result<Decision<Database>, CoreError> {
+        ServiceChange {
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .update(caller, project, name, patch)
+        .await
+    }
+
+    #[transactional(project, quota, creation, audit)]
+    async fn remove_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<Decision<()>, CoreError> {
+        ServiceChange {
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .delete(caller, project, name)
+        .await
     }
 
     async fn visible_project(

@@ -11,6 +11,8 @@ use super::{creation::ProjectRef, identifier::Identifier, person::Person, team::
 pub enum AuditAction {
     ProjectCreate,
     ServiceCreate,
+    ServiceUpdate,
+    ServiceDelete,
 }
 
 impl AuditAction {
@@ -18,6 +20,8 @@ impl AuditAction {
         match self {
             Self::ProjectCreate => "project.create",
             Self::ServiceCreate => "service.create",
+            Self::ServiceUpdate => "service.update",
+            Self::ServiceDelete => "service.delete",
         }
     }
 }
@@ -29,6 +33,18 @@ pub enum AuditOutcome {
     Failed(CoreError),
 }
 
+impl AuditOutcome {
+    pub fn of<T>(result: &Result<T, CoreError>) -> Self {
+        match result {
+            Ok(_) => Self::Allowed,
+            Err(error @ (CoreError::Unavailable(_) | CoreError::Internal(_))) => {
+                Self::Failed(error.clone())
+            }
+            Err(error) => Self::Refused(error.clone()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     pub path: String,
@@ -37,6 +53,14 @@ pub struct Change {
 }
 
 impl Change {
+    pub fn between(path: &str, before: Value, after: Value) -> Self {
+        Self {
+            path: path.to_owned(),
+            before,
+            after,
+        }
+    }
+
     pub fn set(path: &str, after: impl Into<Value>) -> Self {
         Self {
             path: path.to_owned(),

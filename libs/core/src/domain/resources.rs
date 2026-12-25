@@ -53,6 +53,16 @@ impl Resources {
         }
     }
 
+    /// Zero for each resource of which `other` has none.
+    pub fn only_where(self, other: Self) -> Self {
+        let keep = |amount, other| if other > 0 { amount } else { 0 };
+        Self {
+            cpu_millicores: keep(self.cpu_millicores, other.cpu_millicores),
+            memory_mib: keep(self.memory_mib, other.memory_mib),
+            storage_mib: keep(self.storage_mib, other.storage_mib),
+        }
+    }
+
     fn map(self, change: impl Fn(i64) -> i64) -> Self {
         Self {
             cpu_millicores: change(self.cpu_millicores),

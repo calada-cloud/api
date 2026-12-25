@@ -1,22 +1,19 @@
 use axum::{Extension, Json, extract::State, http::StatusCode};
 use calada_common::CoreError;
-use calada_core::domain::{
-    identifier::Identifier,
-    person::Caller,
-    resources::{ResourceKind, Resources},
-    service::{BackupSettings, CreateDatabase},
-};
+use calada_core::domain::{identifier::Identifier, person::Caller, service::CreateDatabase};
 use calada_handlers::{
     ApiError, ApiErrorResponse, AppState,
     body::{Body, Problems},
+    to_the_end,
 };
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::{ServicesPath, identifier, response::DatabaseDetailsResponse};
-
-const VERSIONS: [&str; 2] = ["17", "18"];
-const SCHEDULE_MAX_LENGTH: usize = 64;
+use crate::{
+    ServicesPath, identifier,
+    request::{ResourcesRequest, backup_settings, between, version},
+    response::DatabaseDetailsResponse,
+};
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,14 +40,6 @@ pub struct CreateDatabaseRequest {
 #[serde(rename_all = "snake_case")]
 pub enum ServiceKind {
     Database,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ResourcesRequest {
-    cpu: String,
-    memory: String,
-    storage: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -90,38 +79,6 @@ impl Default for BackupSettingsRequest {
     }
 }
 
-fn between(least: i64, most: i64, value: i64) -> Result<i64, String> {
-    let valid = (least..=most).contains(&value);
-    valid
-        .then_some(value)
-        .ok_or_else(|| format!("Use a number from {least} to {most}."))
-}
-
-fn version(version: String) -> Result<String, &'static str> {
-    let known = VERSIONS.contains(&version.as_str());
-    known.then_some(version).ok_or("Use \"17\" or \"18\".")
-}
-
-fn schedule(schedule: String) -> Result<String, &'static str> {
-    let fields = schedule.split(' ');
-    let valid = schedule.len() <= SCHEDULE_MAX_LENGTH
-        && fields.clone().count() == 5
-        && fields
-            .clone()
-            .all(|field| !field.is_empty() && !field.contains(char::is_whitespace));
-    valid
-        .then_some(schedule)
-        .ok_or("Use a cron expression with five fields, for example \"0 3 * * *\".")
-}
-
-fn amount(kind: ResourceKind, quantity: &str) -> Result<i64, String> {
-    match kind.parse(quantity) {
-        // Kubernetes reads a limit of 0 as no limit.
-        Ok(0) => Err("Use more than 0.".into()),
-        result => result.map_err(|problem| problem.to_string()),
-    }
-}
-
 impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
     type Error = CoreError;
 
@@ -131,25 +88,16 @@ impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
             let refusal: Result<(), _> = Err("Restoring a backup is not available yet.");
             problems.check("/restoreFrom", refusal);
         }
-        let ResourcesRequest {
-            cpu,
-            memory,
-            storage,
-        } = request.resources;
         let backup = request.backup_settings;
         let name = problems.check("/name", Identifier::try_from(request.name));
         let version = problems.check("/version", version(request.version));
-        let cpu = problems.check("/resources/cpu", amount(ResourceKind::Cpu, &cpu));
-        let memory = problems.check("/resources/memory", amount(ResourceKind::Memory, &memory));
-        let storage = problems.check(
-            "/resources/storage",
-            amount(ResourceKind::Storage, &storage),
-        );
+        let resources = request.resources.read(&mut problems);
         let copies = problems.check("/copies", between(1, 5, request.copies));
-        let schedule = problems.check("/backupSettings/schedule", schedule(backup.schedule));
-        let retention_days = problems.check(
-            "/backupSettings/retentionDays",
-            between(1, 365, backup.retention_days),
+        let backup_settings = backup_settings(
+            &mut problems,
+            backup.enabled,
+            backup.schedule,
+            backup.retention_days,
         );
         let retain_days = problems.check("/retainDays", between(0, 90, request.retain_days));
         problems.into_result()?;
@@ -158,17 +106,9 @@ impl TryFrom<CreateDatabaseRequest> for CreateDatabase {
             Some(Self {
                 name: name?,
                 version: version?,
-                resources: Resources {
-                    cpu_millicores: cpu?,
-                    memory_mib: memory?,
-                    storage_mib: storage?,
-                },
+                resources: resources?,
                 copies: copies?,
-                backup_settings: BackupSettings {
-                    enabled: backup.enabled,
-                    schedule: schedule?,
-                    retention_days: retention_days?,
-                },
+                backup_settings: backup_settings?,
                 retain_days: retain_days?,
             })
         };
@@ -202,35 +142,10 @@ pub async fn handler(
 ) -> Result<(StatusCode, Json<DatabaseDetailsResponse>), ApiError> {
     let project = identifier(project)?;
     let command = CreateDatabase::try_from(request)?;
-    // A client that hangs up must not interrupt a creation half-way.
-    let creation = tokio::spawn(async move {
+    let creation = async move {
         let usecase = state.usecase;
         usecase.create_database(&caller, &project, command).await
-    });
-    let database = creation
-        .await
-        .map_err(|error| CoreError::Internal(format!("creating a database: {error}")))??;
+    };
+    let database = to_the_end(creation).await?;
     Ok((StatusCode::CREATED, Json(database.into())))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_schedule_has_five_fields() {
-        for valid in ["0 3 * * *", "*/5 0-6 1,15 * MON"] {
-            assert!(schedule(valid.into()).is_ok(), "{valid}");
-        }
-        for invalid in [
-            "",
-            "0 3 * *",
-            "0 3 * * * *",
-            "0  3 * *",
-            "0 3 * * \n",
-            &"1".repeat(65),
-        ] {
-            assert!(schedule(invalid.into()).is_err(), "{invalid:?}");
-        }
-    }
 }

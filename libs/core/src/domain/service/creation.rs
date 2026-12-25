@@ -8,9 +8,9 @@ use crate::domain::{
     identifier::Identifier,
     person::Caller,
     project::{Project, ports::ProjectRepository},
-    quota::ports::QuotaRepository,
+    quota::{ports::QuotaRepository, usage::TeamUsage},
     resources::Resources,
-    team::{Access, may_create_services},
+    team::{Access, may_change_services},
 };
 
 pub struct ReservedDatabase {
@@ -59,7 +59,7 @@ where
             }),
             changes: command.changes(),
         };
-        let decision = match may_create_services(caller, project.role) {
+        let decision = match may_change_services(caller, project.role) {
             Access::Granted => self.reserve_resources(&project, command, &creation).await,
             Access::Forbidden => Err(CoreError::Forbidden),
             Access::Hidden => Err(CoreError::Hidden),
@@ -67,12 +67,7 @@ where
         let Err(error) = decision else {
             return Ok(Decision::Allowed(ReservedDatabase { creation, project }));
         };
-        let outcome = match &error {
-            CoreError::Unavailable(_) | CoreError::Internal(_) => {
-                AuditOutcome::Failed(error.clone())
-            }
-            _ => AuditOutcome::Refused(error.clone()),
-        };
+        let outcome = AuditOutcome::of(&Err::<(), _>(error.clone()));
         self.audit.append(&creation.audit_entry(outcome)).await?;
         Ok(Decision::Refused(error))
     }
@@ -85,30 +80,18 @@ where
     ) -> Result<(), CoreError> {
         let team = &project.team;
         let limits = self.quotas.lock(&team.id).await?;
-        // Read before the platform: a creation that ends in between is then counted by one of the
-        // two, and never by none.
-        let pending = self.creations.databases_of(&team.id).await?;
-        let projects = self.projects.of_team(&team.id).await?;
-        let existing = self.databases.list(&projects).await?;
-
-        let exists = |project: &Identifier, name: &Identifier| {
-            let mut existing = existing.iter();
-            existing.any(|database| database.project == *project && database.name == name.as_str())
-        };
-        let is_pending = |(project, database): &&(Identifier, PendingDatabase)| {
-            *project == creation.project.id && database.name == command.name
-        };
-        if exists(&project.id, &command.name) || pending.iter().any(|row| is_pending(&row)) {
-            return Err(name_taken(&command.name));
+        let usage = TeamUsage::read(
+            &team.id,
+            &mut self.creations,
+            &mut self.projects,
+            self.databases,
+        )
+        .await?;
+        let name = &command.name;
+        if usage.find(&project.id, name).is_some() || usage.is_pending(&project.id, name) {
+            return Err(name_taken(name));
         }
-
-        let used = pending
-            .iter()
-            .filter(|(project, database)| !exists(project, &database.name))
-            .map(|(_, database)| database.total)
-            .chain(existing.iter().map(|database| database.total()))
-            .fold(Resources::default(), Resources::plus);
-        limits.check(team, used, command.total())?;
+        limits.check(team, usage.total(), Resources::default(), command.total())?;
         if !self.creations.insert(creation).await? {
             return Err(name_taken(&command.name));
         }

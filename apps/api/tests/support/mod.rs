@@ -98,6 +98,14 @@ impl Platform {
         self.send(who, Method::POST, path, Some(body)).await
     }
 
+    pub async fn patch(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(who, Method::PATCH, path, Some(body)).await
+    }
+
+    pub async fn delete(&self, who: &str, path: &str) -> (StatusCode, Value) {
+        self.send(who, Method::DELETE, path, None).await
+    }
+
     pub async fn send(
         &self,
         who: &str,
@@ -116,7 +124,10 @@ impl Platform {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let body = serde_json::from_slice(&body).unwrap();
+        let body = match body.is_empty() {
+            true => Value::Null,
+            false => serde_json::from_slice(&body).unwrap(),
+        };
         contract::check(&method, path, status, &body);
         (status, body)
     }

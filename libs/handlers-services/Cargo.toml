@@ -13,7 +13,6 @@ calada-common.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
 serde.workspace = true
-tokio = { workspace = true, features = ["rt"] }
 utoipa.workspace = true
 
 [lints]

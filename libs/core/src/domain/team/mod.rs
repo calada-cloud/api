@@ -65,7 +65,7 @@ pub fn may_create_projects(caller: &Caller, role: Option<Role>) -> Access {
     }
 }
 
-pub fn may_create_services(caller: &Caller, role: Option<Role>) -> Access {
+pub fn may_change_services(caller: &Caller, role: Option<Role>) -> Access {
     match role {
         _ if caller.infra => Access::Granted,
         Some(Role::Owner | Role::Developer) => Access::Granted,

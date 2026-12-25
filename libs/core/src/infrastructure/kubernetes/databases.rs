@@ -1,7 +1,7 @@
 use calada_common::CoreError;
 use kube::{
     Api, ResourceExt,
-    api::{ListParams, PostParams},
+    api::{DeleteParams, ListParams, Patch, PatchParams, PostParams},
 };
 use uuid::Uuid;
 
@@ -15,8 +15,14 @@ use crate::domain::{
     creation::CreationOutcome,
     identifier::Identifier,
     project::Project,
-    service::{CreateDatabase, CreationMark, Database, ports::Databases},
+    service::{
+        CreateDatabase, CreationMark, Database, DatabasePatch,
+        ports::{ChangeFailure, Databases},
+    },
 };
+
+const NOT_FOUND: u16 = 404;
+const CONFLICT: u16 = 409;
 
 impl KubernetesPlatform {
     fn postgreses(&self, namespace: &ManagedNamespace) -> Api<Postgres> {
@@ -108,6 +114,57 @@ impl Databases for KubernetesPlatform {
                 .outcome(project, &database.name, mark.id)
                 .await
                 .unwrap_or_else(|error| CreationOutcome::Unknown(error.to_string())),
+        }
+    }
+
+    async fn change(
+        &self,
+        project: &Project,
+        current: &Database,
+        patch: &DatabasePatch,
+    ) -> Result<Database, ChangeFailure> {
+        let namespace = self.managed(project).await.map_err(ChangeFailure::Failed)?;
+        let namespace = namespace.ok_or_else(|| ChangeFailure::Failed(lost(project)))?;
+        let postgreses = self.postgreses(&namespace);
+        let body = Patch::Merge(Postgres::change(current.revision.as_deref(), patch));
+        let params = PatchParams::default();
+        let changed = postgreses.patch(&current.name, &params, &body);
+        let error = match within(REQUEST_TIMEOUT, changed).await {
+            Ok(postgres) => return Ok(postgres.into_database(project.id.clone())),
+            Err(error) => error,
+        };
+        match error.code() {
+            Some(CONFLICT) => return Err(ChangeFailure::Outdated),
+            Some(NOT_FOUND) => return Err(ChangeFailure::Gone),
+            _ => {}
+        }
+        let error = CoreError::from(error);
+        if !matches!(error, CoreError::Unavailable(_)) {
+            return Err(ChangeFailure::Failed(error));
+        }
+        // The change may have been made although its answer was lost.
+        let found = within(REQUEST_TIMEOUT, postgreses.get(&current.name)).await;
+        found
+            .map(|postgres| postgres.into_database(project.id.clone()))
+            .ok()
+            .filter(|found| found.revision != current.revision && patch.is_applied_to(found))
+            .ok_or(ChangeFailure::Failed(error))
+    }
+
+    async fn delete(&self, project: &Project, name: &Identifier) -> Result<bool, CoreError> {
+        let namespace = self.managed(project).await?;
+        let namespace = namespace.ok_or_else(|| lost(project))?;
+        let postgreses = self.postgreses(&namespace);
+        let params = DeleteParams::default();
+        let deleted = within(REQUEST_TIMEOUT, postgreses.delete(name.as_str(), &params)).await;
+        let error = match deleted {
+            Ok(_) => return Ok(true),
+            Err(error) if error.code() == Some(NOT_FOUND) => return Ok(false),
+            Err(error) => CoreError::from(error),
+        };
+        match self.postgres(&namespace, name).await {
+            Ok(None) => Ok(true),
+            Ok(Some(_)) | Err(_) => Err(error),
         }
     }
 

@@ -1,4 +1,5 @@
 pub mod ports;
+pub mod usage;
 
 use calada_common::{CoreError, OneResource, QuotaShortage, ResourcesTotal};
 
@@ -15,15 +16,18 @@ pub struct TeamLimits {
 }
 
 impl TeamLimits {
-    /// `requested` counts every copy.
+    /// Checks only what a change adds. `before` and `after` are what the database uses, all copies
+    /// included, and `used` what the team uses before the change.
     pub fn check(
         &self,
         team: &Team,
         used: Resources,
-        requested: Resources,
+        before: Resources,
+        after: Resources,
     ) -> Result<(), CoreError> {
-        self.check_maximum(requested)?;
-        let missing = used.plus(requested).minus(self.quota);
+        let added = after.minus(before);
+        self.check_maximum(added, after)?;
+        let missing = used.plus(added).minus(self.quota).only_where(added);
         if missing == Resources::default() {
             return Ok(());
         }
@@ -38,17 +42,17 @@ impl TeamLimits {
             shortage: Box::new(QuotaShortage {
                 limit: total(self.quota),
                 used: total(used),
-                requested: total(requested),
+                requested: total(added),
                 missing: total(missing),
             }),
         })
     }
 
-    fn check_maximum(&self, requested: Resources) -> Result<(), CoreError> {
+    fn check_maximum(&self, added: Resources, requested: Resources) -> Result<(), CoreError> {
         let Some((kind, maximum)) = self.database_maximum else {
             return Ok(());
         };
-        if requested.get(kind) <= maximum {
+        if added.get(kind) == 0 || requested.get(kind) <= maximum {
             return Ok(());
         }
         Err(CoreError::MaximumExceeded {
@@ -87,6 +91,11 @@ mod tests {
     use crate::domain::{identifier::Identifier, team::Organization};
 
     const GIB: i64 = 1024;
+    const NONE: Resources = Resources {
+        cpu_millicores: 0,
+        memory_mib: 0,
+        storage_mib: 0,
+    };
 
     fn team() -> Team {
         let id = Identifier::try_from("produit-web".to_owned()).unwrap();
@@ -120,10 +129,10 @@ mod tests {
     fn a_quota_can_be_used_entirely_but_not_exceeded() {
         let used = resources(10, 20, 180);
         let fits = resources(6, 12, 320);
-        assert_eq!(limits(None).check(&team(), used, fits), Ok(()));
+        assert_eq!(limits(None).check(&team(), used, NONE, fits), Ok(()));
 
         let error = limits(None)
-            .check(&team(), used, resources(4, 16, 200))
+            .check(&team(), used, NONE, resources(4, 16, 200))
             .unwrap_err();
         assert_eq!(
             error.public_message(),
@@ -148,18 +157,47 @@ mod tests {
     #[test]
     fn a_team_above_its_quota_creates_nothing_more() {
         let used = resources(20, 1, 1);
-        let error = limits(None).check(&team(), used, resources(1, 1, 1));
+        let error = limits(None).check(&team(), used, NONE, resources(1, 1, 1));
         assert!(matches!(error, Err(CoreError::QuotaExceeded { .. })));
+    }
+
+    #[test]
+    fn only_what_grows_is_checked() {
+        let used = resources(20, 40, 100);
+        let before = resources(4, 24, 50);
+        let limits = limits(Some((ResourceKind::Memory, 16 * GIB)));
+        let check = |after| limits.check(&team(), used, before, after);
+        assert_eq!(check(before), Ok(()));
+        assert_eq!(check(resources(4, 20, 50)), Ok(()));
+        assert_eq!(check(resources(2, 24, 60)), Ok(()));
+        assert!(matches!(
+            check(resources(4, 25, 50)),
+            Err(CoreError::MaximumExceeded { .. })
+        ));
+
+        let error = check(resources(5, 20, 60)).unwrap_err();
+        let shortage = error.details().quota.unwrap();
+        assert_eq!(
+            (&*shortage.requested.cpu, &*shortage.missing.cpu),
+            ("1", "5")
+        );
+        assert_eq!(
+            (&*shortage.requested.memory, &*shortage.missing.memory),
+            ("0", "0")
+        );
+        assert_eq!(
+            (&*shortage.requested.storage, &*shortage.missing.storage),
+            ("10Gi", "0")
+        );
     }
 
     #[test]
     fn a_maximum_counts_every_copy() {
         let limits = limits(Some((ResourceKind::Memory, 16 * GIB)));
-        let none = Resources::default();
         let copy = resources(1, 12, 10);
-        assert_eq!(limits.check(&team(), none, copy), Ok(()));
+        assert_eq!(limits.check(&team(), NONE, NONE, copy), Ok(()));
         assert_eq!(
-            limits.check(&team(), none, copy.times(2)),
+            limits.check(&team(), NONE, NONE, copy.times(2)),
             Err(CoreError::MaximumExceeded {
                 message:
                     "A database of this team can use 16Gi of memory at most, all copies included."
@@ -177,7 +215,7 @@ mod tests {
             memory_mib: i64::MAX,
             storage_mib: i64::MAX,
         };
-        let error = limits(None).check(&team(), huge, huge.times(5));
+        let error = limits(None).check(&team(), huge, NONE, huge.times(5));
         assert!(matches!(error, Err(CoreError::QuotaExceeded { .. })));
     }
 }

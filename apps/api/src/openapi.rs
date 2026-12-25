@@ -3,7 +3,8 @@ use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_services::{
-    self as services, create_service, get_service, list_all_services, list_services,
+    self as services, create_service, delete_service, get_service, list_all_services,
+    list_services, update_service,
 };
 use utoipa::{
     Modify, OpenApi,
@@ -24,6 +25,8 @@ use utoipa::{
         list_services::handler,
         create_service::handler,
         get_service::handler,
+        update_service::handler,
+        delete_service::handler,
     ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),

@@ -1,17 +1,8 @@
 use axum::{Extension, Json, extract::State};
-use axum_extra::routing::TypedPath;
 use calada_core::domain::person::Caller;
 use calada_handlers::{ApiError, ApiErrorResponse, AppState};
-use serde::Deserialize;
 
-use crate::{identifier, response::DatabaseDetailsResponse};
-
-#[derive(TypedPath, Deserialize)]
-#[typed_path("/projects/{project}/services/{name}", rejection(ApiError))]
-pub struct ServicePath {
-    project: String,
-    name: String,
-}
+use crate::{ServicePath, identifier, response::DatabaseDetailsResponse};
 
 #[utoipa::path(
     get,

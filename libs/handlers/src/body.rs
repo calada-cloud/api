@@ -3,7 +3,7 @@ use axum::{
     extract::{FromRequest, Request},
 };
 use calada_common::{CoreError, FieldProblem};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use serde_path_to_error::{Path, Segment};
 
 use crate::ApiError;
@@ -20,6 +20,13 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
             .map_err(|error| CoreError::invalid("", error.body_text()))?;
         parse(&bytes).map(Self).map_err(ApiError::from)
     }
+}
+
+/// For a field that can be left out, but not be `null`.
+pub fn not_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    field: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(field).map(Some)
 }
 
 fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CoreError> {

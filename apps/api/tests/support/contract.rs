@@ -22,6 +22,10 @@ pub fn check(method: &Method, path: &str, status: StatusCode, body: &Value) {
         })
         .unwrap_or_else(|| panic!("{method} {path} never answers {status}"));
     let schema = resolve(response)["content"]["application/json"]["schema"].clone();
+    if schema.is_null() {
+        assert_eq!(*body, Value::Null, "{method} {path} {status} has no body");
+        return;
+    }
     let schema = json!({"components": CONTRACT["components"], "allOf": [schema]});
     let validator = jsonschema::draft202012::new(&schema).unwrap();
     let problems = validator

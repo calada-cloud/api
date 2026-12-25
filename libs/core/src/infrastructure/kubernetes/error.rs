@@ -32,6 +32,13 @@ pub async fn within<T>(
 }
 
 impl KubernetesError {
+    pub fn code(&self) -> Option<u16> {
+        match self {
+            Self::Client(Error::Api(status)) => Some(status.code),
+            Self::Client(_) | Self::TimedOut => None,
+        }
+    }
+
     fn message(&self) -> String {
         match self {
             Self::Client(error) => format!("kubernetes: {error}"),

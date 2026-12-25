@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: projects and databases can be created and read.** Nothing can be changed or deleted yet, and `restoreFrom` answers 400.
+> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -57,6 +57,8 @@ Outside of a cluster, `KUBE_CONTEXT` is required: the API never uses the current
 A database is a `Postgres` resource in the namespace of its project. [granit](https://github.com/calada-cloud/granit) makes it run; without granit, a database stays `starting` or `unknown`. A `Postgres` applied with `kubectl` is listed and counted like the others, with `createdBy: null`.
 
 The API sums what the databases of a team ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the team while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
+
+A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. What happens to the data is up to granit.
 
 ## In a cluster
 

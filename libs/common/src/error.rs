@@ -35,6 +35,9 @@ pub enum CoreError {
         requested: OneResource,
     },
 
+    #[error("storage cannot shrink")]
+    StorageShrink,
+
     #[error("unavailable: {0}")]
     Unavailable(String),
 
@@ -52,6 +55,7 @@ pub enum ErrorCode {
     NameTaken,
     QuotaExceeded,
     MaximumExceeded,
+    StorageShrink,
     Internal,
     Unavailable,
 }
@@ -131,6 +135,7 @@ impl CoreError {
             Self::NameTaken(..) => ErrorCode::NameTaken,
             Self::QuotaExceeded { .. } => ErrorCode::QuotaExceeded,
             Self::MaximumExceeded { .. } => ErrorCode::MaximumExceeded,
+            Self::StorageShrink => ErrorCode::StorageShrink,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
@@ -151,6 +156,7 @@ impl CoreError {
             Self::NameTaken(_, message)
             | Self::QuotaExceeded { message, .. }
             | Self::MaximumExceeded { message, .. } => message.clone().into(),
+            Self::StorageShrink => "Storage can grow but never shrink.".into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),
         }
