@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cnpg=1.31.0
 # No image of granit is published yet: https://github.com/calada-cloud/granit/issues/3
-granit=ca48288f5a0f2919db1b7854d40352c1abb6fa84
+granit=42dcbbe789418a09666ac011b70d8023bd5e292a
 k3d=${K3D_CLUSTER:-calada-e2e}
 KUBECONFIG=$(k3d kubeconfig write "$k3d")
 export KUBECONFIG
