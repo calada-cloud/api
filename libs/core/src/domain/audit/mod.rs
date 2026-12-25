@@ -5,17 +5,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{creation::ProjectRef, person::Person, team::Team};
+use super::{creation::ProjectRef, identifier::Identifier, person::Person, team::Team};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditAction {
     ProjectCreate,
+    ServiceCreate,
 }
 
 impl AuditAction {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ProjectCreate => "project.create",
+            Self::ServiceCreate => "service.create",
         }
     }
 }
@@ -52,5 +54,6 @@ pub struct AuditEntry<'a> {
     pub outcome: AuditOutcome,
     pub team: &'a Team,
     pub project: &'a ProjectRef,
+    pub database: Option<&'a Identifier>,
     pub changes: &'a [Change],
 }

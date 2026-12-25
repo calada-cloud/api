@@ -58,6 +58,15 @@ impl Problems {
     }
 }
 
+impl Problems {
+    pub fn into_result(self) -> Result<(), CoreError> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        Err(self.into())
+    }
+}
+
 impl From<Problems> for CoreError {
     fn from(problems: Problems) -> Self {
         Self::InvalidRequest(problems.0)

@@ -17,6 +17,7 @@ pub enum KubernetesError {
 
 pub enum CreationFailure {
     AlreadyExists,
+    /// `NotCreated` or `Unknown`
     Other(CreationOutcome),
 }
 

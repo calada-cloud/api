@@ -1,0 +1,126 @@
+use calada_common::CoreError;
+use calada_macros::transactional;
+
+use super::CaladaUseCase;
+use crate::domain::{
+    creation::Decision,
+    identifier::Identifier,
+    person::{Caller, Person, ports::PersonRepository},
+    project::Project,
+    service::{
+        Availability, CreateDatabase, CreationMark, Database, DatabaseDetails, LastRequest,
+        creation::{ReservedDatabase, ServiceCreation},
+        ports::Databases,
+    },
+};
+
+impl CaladaUseCase {
+    pub async fn list_services(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<Vec<Database>, CoreError> {
+        let project = self.visible_project(caller, project).await?;
+        self.platform.list(&[project]).await
+    }
+
+    pub async fn list_all_services(&self, caller: &Caller) -> Result<Vec<Database>, CoreError> {
+        if !caller.infra {
+            return Err(CoreError::Forbidden);
+        }
+        let projects = self.list_projects(caller).await?;
+        self.platform.list(&projects).await
+    }
+
+    pub async fn get_service(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<DatabaseDetails, CoreError> {
+        let project = self.visible_project(caller, project).await?;
+        let database = self.platform.find(&project, name).await?;
+        self.with_names(database.ok_or(CoreError::NotFound)?).await
+    }
+
+    pub async fn create_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        command: CreateDatabase,
+    ) -> Result<DatabaseDetails, CoreError> {
+        let reserved = self.reserve_database(caller, project, &command).await?;
+        let ReservedDatabase { creation, project } = reserved.into_result()?;
+        let mark = CreationMark {
+            id: creation.id,
+            actor: creation.actor.id.clone(),
+        };
+        let outcome = Databases::create(&self.platform, &project, &command, &mark).await;
+        let (outcome, database) = outcome.split();
+        self.settle(&creation, outcome).await?.into_result()?;
+        let mut database = database
+            .ok_or_else(|| CoreError::Internal("a creation without a database".to_owned()))?;
+        // The operator may not have seen it yet, but the database was accepted.
+        database.availability = Availability::Starting;
+        database.last_request = LastRequest::Pending;
+        Ok(DatabaseDetails {
+            database,
+            created_by: Some(creation.actor),
+            access_names: Vec::new(),
+        })
+    }
+
+    async fn visible_project(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<Project, CoreError> {
+        let project = self.project(project, &caller.person.id).await?;
+        project
+            .filter(|project| caller.infra || project.role.is_some())
+            .ok_or(CoreError::NotFound)
+    }
+
+    #[transactional(project, quota, creation, audit)]
+    async fn reserve_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        command: &CreateDatabase,
+    ) -> Result<Decision<ReservedDatabase>, CoreError> {
+        ServiceCreation {
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .reserve(caller, project, command)
+        .await
+    }
+
+    #[transactional(person)]
+    async fn with_names(&self, database: Database) -> Result<DatabaseDetails, CoreError> {
+        let accesses = database.access.items.iter().map(|access| access.id.clone());
+        let creator = database.created_by.iter().map(ToString::to_string);
+        let ids = accesses.chain(creator).collect::<Vec<_>>();
+        let names = person_repository.names(&ids).await?;
+        let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_owned());
+        Ok(DatabaseDetails {
+            created_by: database.created_by.clone().map(|id| Person {
+                name: name_of(id.as_str()),
+                id,
+            }),
+            access_names: database
+                .access
+                .items
+                .iter()
+                .map(|access| match access.kind.as_str() {
+                    "User" => name_of(&access.id),
+                    _ => access.id.clone(),
+                })
+                .collect(),
+            database,
+        })
+    }
+}

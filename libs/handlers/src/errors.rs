@@ -1,5 +1,6 @@
 use axum::{
     Json,
+    extract::rejection::PathRejection,
     http::{HeaderValue, StatusCode, header::WWW_AUTHENTICATE},
     response::{IntoResponse, Response},
 };
@@ -29,7 +30,9 @@ fn status_of(code: ErrorCode) -> StatusCode {
         ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
         ErrorCode::Forbidden => StatusCode::FORBIDDEN,
         ErrorCode::NotFound => StatusCode::NOT_FOUND,
-        ErrorCode::NameTaken => StatusCode::CONFLICT,
+        ErrorCode::NameTaken | ErrorCode::QuotaExceeded | ErrorCode::MaximumExceeded => {
+            StatusCode::CONFLICT
+        }
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
@@ -38,6 +41,13 @@ fn status_of(code: ErrorCode) -> StatusCode {
 impl From<CoreError> for ApiError {
     fn from(error: CoreError) -> Self {
         Self::Core(error)
+    }
+}
+
+/// A path that is not well formed leads nowhere.
+impl From<PathRejection> for ApiError {
+    fn from(_: PathRejection) -> Self {
+        Self::Core(CoreError::NotFound)
     }
 }
 

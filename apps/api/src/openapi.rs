@@ -2,6 +2,9 @@ use calada_handlers::{ApiErrorResponse, health};
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
+use calada_handlers_services::{
+    self as services, create_service, get_service, list_all_services, list_services,
+};
 use utoipa::{
     Modify, OpenApi,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -17,6 +20,10 @@ use utoipa::{
         list_catalog::handler,
         list_projects::handler,
         create_project::handler,
+        list_all_services::handler,
+        list_services::handler,
+        create_service::handler,
+        get_service::handler,
     ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),
@@ -25,6 +32,7 @@ use utoipa::{
         (name = identity::TAG, description = "The person who is signed in"),
         (name = catalog::TAG, description = "What can be created"),
         (name = projects::TAG, description = "A project belongs to one team and contains services"),
+        (name = services::TAG, description = "What runs in a project"),
     )
 )]
 pub struct ApiDoc;

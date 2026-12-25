@@ -5,5 +5,7 @@ pub mod directory;
 pub mod identifier;
 pub mod person;
 pub mod project;
+pub mod quota;
 pub mod resources;
+pub mod service;
 pub mod team;

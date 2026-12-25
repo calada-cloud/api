@@ -1,7 +1,8 @@
 use calada_common::CoreError;
 use uuid::Uuid;
 
-use super::PendingCreation;
+use super::{PendingCreation, PendingDatabase};
+use crate::domain::identifier::Identifier;
 
 pub trait CreationRepository: Send {
     /// `false` when the same name is already being created.
@@ -12,6 +13,12 @@ pub trait CreationRepository: Send {
 
     /// `false` when it was already removed.
     fn remove(&mut self, id: Uuid) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
+    /// The databases of the team that are being created, with their project.
+    fn databases_of(
+        &mut self,
+        team: &Identifier,
+    ) -> impl Future<Output = Result<Vec<(Identifier, PendingDatabase)>, CoreError>> + Send;
 
     /// Those old enough for Kubernetes to have given up on them.
     fn abandoned(&mut self)

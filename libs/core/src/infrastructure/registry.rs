@@ -10,6 +10,7 @@ pub mod domain {
     pub struct Directory;
     pub struct Person;
     pub struct Project;
+    pub struct Quota;
     pub struct Team;
 }
 

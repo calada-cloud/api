@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
+  "query": "\n            SELECT c.id, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,\n                   c.storage_mib, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
   "describe": {
     "columns": [
       {
@@ -50,6 +50,26 @@
       },
       {
         "ordinal": 9,
+        "name": "service_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "cpu_millicores",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 11,
+        "name": "memory_mib",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 12,
+        "name": "storage_mib",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 13,
         "name": "changes",
         "type_info": "Jsonb"
       }
@@ -67,8 +87,12 @@
       false,
       false,
       false,
+      true,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "efc0ebbd033853c535594bf7a5661009ba09feb13ef32bbda66d6f595bfe9283"
+  "hash": "6ceeeff81b7279fb89e6d54669db79fe2ed18945fa876a947099dcd1f1000c9f"
 }

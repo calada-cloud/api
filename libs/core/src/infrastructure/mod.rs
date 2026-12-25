@@ -5,5 +5,6 @@ pub mod kubernetes;
 mod person;
 pub mod postgres;
 mod project;
+mod quota;
 pub mod registry;
 mod team;

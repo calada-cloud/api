@@ -6,7 +6,7 @@ use crate::{
     domain::{
         creation::PendingCreation,
         identifier::Identifier,
-        person::Caller,
+        person::{Caller, PersonId},
         project::{Project, ports::ProjectRepository},
         team::{Organization, Role, Team},
     },
@@ -54,8 +54,17 @@ impl TryFrom<ProjectRow> for Project {
     }
 }
 
-impl ProjectRepository for PgProjectRepository<'_> {
-    async fn list(&mut self, caller: &Caller) -> Result<Vec<Project>, CoreError> {
+struct Selection<'a> {
+    /// Whose role is read
+    person: &'a str,
+    /// Also the projects in which the person has no role
+    everyone: bool,
+    project: Option<&'a str>,
+    team: Option<&'a str>,
+}
+
+impl PgProjectRepository<'_> {
+    async fn select(&mut self, selection: Selection<'_>) -> Result<Vec<Project>, CoreError> {
         let mut tx = self.tx.lock().await;
         sqlx::query_as!(
             ProjectRow,
@@ -66,11 +75,15 @@ impl ProjectRepository for PgProjectRepository<'_> {
             JOIN directory.teams t ON t.id = p.team_id
             JOIN directory.organizations o ON o.id = t.organization_id
             LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $1
-            WHERE $2 OR m.person_id IS NOT NULL
+            WHERE ($2 OR m.person_id IS NOT NULL)
+              AND ($3::text IS NULL OR p.id = $3)
+              AND ($4::text IS NULL OR p.team_id = $4)
             ORDER BY p.name COLLATE "und-x-icu", p.id
             "#,
-            caller.person.id.as_str(),
-            caller.infra,
+            selection.person,
+            selection.everyone,
+            selection.project,
+            selection.team,
         )
         .fetch_all(&mut ***tx)
         .await
@@ -78,6 +91,44 @@ impl ProjectRepository for PgProjectRepository<'_> {
         .into_iter()
         .map(Project::try_from)
         .collect()
+    }
+}
+
+impl ProjectRepository for PgProjectRepository<'_> {
+    async fn list(&mut self, caller: &Caller) -> Result<Vec<Project>, CoreError> {
+        self.select(Selection {
+            person: caller.person.id.as_str(),
+            everyone: caller.infra,
+            project: None,
+            team: None,
+        })
+        .await
+    }
+
+    async fn find(
+        &mut self,
+        project: &Identifier,
+        person: &PersonId,
+    ) -> Result<Option<Project>, CoreError> {
+        let found = self
+            .select(Selection {
+                person: person.as_str(),
+                everyone: true,
+                project: Some(project.as_str()),
+                team: None,
+            })
+            .await?;
+        Ok(found.into_iter().next())
+    }
+
+    async fn of_team(&mut self, team: &Identifier) -> Result<Vec<Project>, CoreError> {
+        self.select(Selection {
+            person: "",
+            everyone: true,
+            project: None,
+            team: Some(team.as_str()),
+        })
+        .await
     }
 
     async fn exists(&mut self, project: &Identifier) -> Result<bool, CoreError> {

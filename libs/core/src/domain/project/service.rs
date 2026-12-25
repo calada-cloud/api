@@ -3,10 +3,11 @@ use uuid::Uuid;
 
 use super::{CreateProject, is_reserved, ports::ProjectRepository};
 use crate::domain::{
-    audit::{AuditAction, AuditEntry, AuditOutcome, Change, ports::AuditRepository},
+    audit::{AuditOutcome, Change, ports::AuditRepository},
     creation::{CreationOutcome, Decision, PendingCreation, ProjectRef, ports::CreationRepository},
     identifier::Identifier,
     person::Caller,
+    service,
     team::{Access, Role, may_create_projects, ports::TeamRepository},
 };
 
@@ -51,6 +52,7 @@ where
                 id: command.name.identifier().clone(),
                 name: command.name.as_str().to_owned(),
             },
+            database: None,
         };
         let refusal = match may_create_projects(caller, role) {
             Access::Granted => self.reserve_name(&creation).await?,
@@ -61,7 +63,7 @@ where
             return Ok(Decision::Allowed(ReservedProject { creation, role }));
         };
         let outcome = AuditOutcome::Refused(refusal.clone());
-        self.audit.append(&entry(&creation, outcome)).await?;
+        self.audit.append(&creation.audit_entry(outcome)).await?;
         Ok(Decision::Refused(refusal))
     }
 
@@ -100,9 +102,12 @@ where
         outcome: CreationOutcome,
     ) -> Result<Decision<()>, CoreError> {
         let (written, decision) = match outcome {
-            CreationOutcome::Created => (AuditOutcome::Allowed, Decision::Allowed(())),
+            CreationOutcome::Created(()) => (AuditOutcome::Allowed, Decision::Allowed(())),
             CreationOutcome::Taken => {
-                let taken = name_taken(&creation.project.id);
+                let taken = match &creation.database {
+                    None => name_taken(&creation.project.id),
+                    Some(database) => service::name_taken(&database.name),
+                };
                 (
                     AuditOutcome::Refused(taken.clone()),
                     Decision::Refused(taken),
@@ -119,23 +124,11 @@ where
             let cause = format!("the creation of {project} was settled by another process");
             return Err(CoreError::Unavailable(cause));
         }
-        if written == AuditOutcome::Allowed {
+        if written == AuditOutcome::Allowed && creation.database.is_none() {
             self.projects.insert(creation).await?;
         }
-        self.audit.append(&entry(creation, written)).await?;
+        self.audit.append(&creation.audit_entry(written)).await?;
         Ok(decision)
-    }
-}
-
-fn entry(creation: &PendingCreation, outcome: AuditOutcome) -> AuditEntry<'_> {
-    AuditEntry {
-        id: creation.id,
-        actor: &creation.actor,
-        action: AuditAction::ProjectCreate,
-        outcome,
-        team: &creation.team,
-        project: &creation.project,
-        changes: &creation.changes,
     }
 }
 

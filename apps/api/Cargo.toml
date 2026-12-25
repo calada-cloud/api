@@ -16,6 +16,7 @@ calada-handlers.workspace = true
 calada-handlers-catalog.workspace = true
 calada-handlers-identity.workspace = true
 calada-handlers-projects.workspace = true
+calada-handlers-services.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
 serde_yaml_ng.workspace = true

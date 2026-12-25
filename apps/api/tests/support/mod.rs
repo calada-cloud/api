@@ -138,7 +138,7 @@ impl Platform {
     pub async fn audit(&self) -> Vec<Value> {
         let sql =
             "SELECT jsonb_build_object('actor', actor_id, 'action', action, 'outcome', outcome,
-                       'team', team_id, 'project', project_id, 'changes', changes, 'error', error)
+                       'team', team_id, 'project', project_id, 'service', service_name, 'changes', changes, 'error', error)
                    FROM audit.entries ORDER BY at, id";
         sqlx::query_scalar(sql).fetch_all(&self.pool).await.unwrap()
     }

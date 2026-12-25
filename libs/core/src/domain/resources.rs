@@ -17,6 +17,51 @@ pub enum ResourceKind {
     Storage,
 }
 
+pub const RESOURCE_KINDS: [ResourceKind; 3] = [
+    ResourceKind::Cpu,
+    ResourceKind::Memory,
+    ResourceKind::Storage,
+];
+
+impl Resources {
+    pub fn get(&self, kind: ResourceKind) -> i64 {
+        match kind {
+            ResourceKind::Cpu => self.cpu_millicores,
+            ResourceKind::Memory => self.memory_mib,
+            ResourceKind::Storage => self.storage_mib,
+        }
+    }
+
+    pub fn times(self, copies: i64) -> Self {
+        self.map(|amount| amount.saturating_mul(copies))
+    }
+
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            cpu_millicores: self.cpu_millicores.saturating_add(other.cpu_millicores),
+            memory_mib: self.memory_mib.saturating_add(other.memory_mib),
+            storage_mib: self.storage_mib.saturating_add(other.storage_mib),
+        }
+    }
+
+    /// Never below zero.
+    pub fn minus(self, other: Self) -> Self {
+        Self {
+            cpu_millicores: (self.cpu_millicores - other.cpu_millicores).max(0),
+            memory_mib: (self.memory_mib - other.memory_mib).max(0),
+            storage_mib: (self.storage_mib - other.storage_mib).max(0),
+        }
+    }
+
+    fn map(self, change: impl Fn(i64) -> i64) -> Self {
+        Self {
+            cpu_millicores: change(self.cpu_millicores),
+            memory_mib: change(self.memory_mib),
+            storage_mib: change(self.storage_mib),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum InvalidQuantity {
     #[error("Use a number of cores, for example \"2\" or \"500m\".")]
