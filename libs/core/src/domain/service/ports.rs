@@ -1,7 +1,7 @@
 use calada_common::CoreError;
 use uuid::Uuid;
 
-use super::{CreateDatabase, CreationMark, Database, DatabasePatch};
+use super::{CreateDatabase, CreationMark, Database, DatabasePatch, Inventory};
 use crate::domain::{creation::CreationOutcome, identifier::Identifier, project::Project};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,19 @@ pub trait Databases: Send + Sync {
         &self,
         projects: &[Project],
     ) -> impl Future<Output = Result<Vec<Database>, CoreError>> + Send;
+
+    /// What exists, and what was deleted and still has its data: nothing is in both.
+    fn inventory(
+        &self,
+        projects: &[Project],
+    ) -> impl Future<Output = Result<Inventory, CoreError>> + Send;
+
+    /// `None` when no deleted database holds this name.
+    fn recover(
+        &self,
+        project: &Project,
+        name: &Identifier,
+    ) -> impl Future<Output = Result<Option<Database>, CoreError>> + Send;
 
     fn find(
         &self,

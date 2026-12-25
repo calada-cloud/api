@@ -1,12 +1,18 @@
+use std::{collections::HashMap, fmt::Debug};
+
 use calada_common::CoreError;
+use k8s_openapi::NamespaceResourceScope;
 use kube::{
-    Api, ResourceExt,
+    Api, Resource, ResourceExt,
     api::{DeleteParams, ListParams, Patch, PatchParams, PostParams},
 };
+use serde::de::DeserializeOwned;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::{
     KubernetesPlatform, REQUEST_TIMEOUT,
+    deleted_services::{self, DeletedService},
     error::{CreationFailure, within},
     namespaces::ManagedNamespace,
     postgres::Postgres,
@@ -16,13 +22,19 @@ use crate::domain::{
     identifier::Identifier,
     project::Project,
     service::{
-        CreateDatabase, CreationMark, Database, DatabasePatch,
+        CreateDatabase, CreationMark, Database, DatabasePatch, Inventory,
         ports::{ChangeFailure, Databases},
     },
 };
 
 const NOT_FOUND: u16 = 404;
 const CONFLICT: u16 = 409;
+
+enum Scope {
+    Nowhere,
+    Namespace(ManagedNamespace),
+    Cluster(HashMap<String, ManagedNamespace>),
+}
 
 impl KubernetesPlatform {
     fn postgreses(&self, namespace: &ManagedNamespace) -> Api<Postgres> {
@@ -38,42 +50,79 @@ impl KubernetesPlatform {
         let found = within(REQUEST_TIMEOUT, postgreses.get_opt(name.as_str())).await;
         found.map_err(CoreError::from)
     }
+
+    async fn scope(&self, projects: &[Project]) -> Result<Scope, CoreError> {
+        Ok(match projects {
+            [] => Scope::Nowhere,
+            [project] => {
+                let namespace = self.managed(project).await?;
+                Scope::Namespace(namespace.ok_or_else(|| lost(project))?)
+            }
+            projects => Scope::Cluster(self.all_managed(projects).await?),
+        })
+    }
+
+    async fn listed<K>(&self, scope: &Scope) -> Result<Vec<(Identifier, K)>, CoreError>
+    where
+        K: Resource<DynamicType = (), Scope = NamespaceResourceScope>,
+        K: Clone + Debug + DeserializeOwned + Send,
+    {
+        let everything = ListParams::default();
+        Ok(match scope {
+            Scope::Nowhere => Vec::new(),
+            Scope::Namespace(namespace) => {
+                let project = namespace.name();
+                let api = Api::<K>::namespaced(self.client.clone(), project.as_str());
+                let found = within(REQUEST_TIMEOUT, api.list(&everything)).await?;
+                let found = found.items.into_iter();
+                found.map(|item| (project.clone(), item)).collect()
+            }
+            Scope::Cluster(managed) => {
+                let api = Api::<K>::all(self.client.clone());
+                let found = within(REQUEST_TIMEOUT, api.list(&everything)).await?;
+                let found = found.items.into_iter();
+                found
+                    .filter_map(|item| {
+                        let namespace = managed.get(&item.namespace()?)?;
+                        Some((namespace.name().clone(), item))
+                    })
+                    .collect()
+            }
+        })
+    }
 }
 
 impl Databases for KubernetesPlatform {
     async fn list(&self, projects: &[Project]) -> Result<Vec<Database>, CoreError> {
-        let everything = ListParams::default();
-        let found = match projects {
-            [] => return Ok(Vec::new()),
-            [project] => {
-                let namespace = self.managed(project).await?;
-                let namespace = namespace.ok_or_else(|| lost(project))?;
-                let postgreses = self.postgreses(&namespace);
-                let found = within(REQUEST_TIMEOUT, postgreses.list(&everything)).await?;
-                let found = found.items.into_iter();
-                found
-                    .map(|postgres| (project.id.clone(), postgres))
-                    .collect::<Vec<_>>()
-            }
-            projects => {
-                let managed = self.all_managed(projects).await?;
-                let postgreses = Api::<Postgres>::all(self.client.clone());
-                let found = within(REQUEST_TIMEOUT, postgreses.list(&everything)).await?;
-                let found = found.items.into_iter();
-                found
-                    .filter_map(|postgres| {
-                        let namespace = managed.get(&postgres.namespace()?)?;
-                        Some((namespace.name().clone(), postgres))
-                    })
-                    .collect()
-            }
-        };
-        let mut databases = found
-            .into_iter()
-            .map(|(project, postgres)| postgres.into_database(project))
-            .collect::<Vec<_>>();
-        databases.sort_by(|a, b| (&a.project, &a.name).cmp(&(&b.project, &b.name)));
-        Ok(databases)
+        let scope = self.scope(projects).await?;
+        let postgreses = self.listed::<Postgres>(&scope).await?;
+        Ok(deleted_services::existing(postgreses))
+    }
+
+    async fn inventory(&self, projects: &[Project]) -> Result<Inventory, CoreError> {
+        let scope = self.scope(projects).await?;
+        let postgreses = self.listed::<Postgres>(&scope).await?;
+        let deleted = self.listed::<DeletedService>(&scope).await?;
+        Ok(deleted_services::inventory(postgreses, deleted))
+    }
+
+    async fn recover(
+        &self,
+        project: &Project,
+        name: &Identifier,
+    ) -> Result<Option<Database>, CoreError> {
+        let namespace = self.managed(project).await?;
+        let namespace = namespace.ok_or_else(|| lost(project))?;
+        let deleted =
+            Api::<DeletedService>::namespaced(self.client.clone(), namespace.name().as_str());
+        let resource = deleted_services::resource_name(name.as_str());
+        let body = Patch::Merge(json!({"spec": {"recover": true}}));
+        let params = PatchParams::default();
+        match within(REQUEST_TIMEOUT, deleted.patch(&resource, &params, &body)).await {
+            Ok(deleted) => deleted.into_recovered(project.id.clone()).map(Some),
+            Err(error) if error.code() == Some(NOT_FOUND) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     async fn find(
@@ -84,6 +133,7 @@ impl Databases for KubernetesPlatform {
         let namespace = self.managed(project).await?;
         let namespace = namespace.ok_or_else(|| lost(project))?;
         let found = self.postgres(&namespace, name).await?;
+        let found = found.filter(|postgres| !deleted_services::is_deleting(postgres));
         Ok(found.map(|postgres| postgres.into_database(project.id.clone())))
     }
 
@@ -164,6 +214,7 @@ impl Databases for KubernetesPlatform {
         };
         match self.postgres(&namespace, name).await {
             Ok(None) => Ok(true),
+            Ok(Some(postgres)) if deleted_services::is_deleting(&postgres) => Ok(true),
             Ok(Some(_)) | Err(_) => Err(error),
         }
     }

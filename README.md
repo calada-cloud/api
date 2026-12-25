@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -14,7 +14,8 @@ You need Docker, k3d, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli)
 cp .env.example .env
 docker compose up -d --wait
 k3d cluster create calada --kubeconfig-switch-context=false
-kubectl --context k3d-calada apply -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/postgres.yaml
+kubectl --context k3d-calada apply -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/postgres.yaml \
+  -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/deleted-service.yaml
 sqlx migrate run
 scripts/bootstrap-ferriskey.sh
 cargo run -p calada-api -- import my-teams.yaml
@@ -68,7 +69,7 @@ A database is a `Postgres` resource in the namespace of its project. [granit](ht
 
 The API sums what the databases of a team ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the team while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
 
-A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. What happens to the data is up to granit.
+A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. granit keeps its data during `retainDays`, as a `DeletedService` resource. Until the data is erased, the deleted database counts against the quota, keeps its name, and can be recovered.
 
 An access is one line of `spec.access` on the `Postgres` resource. It has no effect until the platform says so in `access.state`, and granit does not grant accesses yet.
 
@@ -83,7 +84,7 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 - a Secret `calada-api` with `DATABASE_URL`;
 - a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`.
 
-`calada-api migrate` runs before each start. The service account can read and create namespaces, and read, create, change and delete `postgreses`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
+`calada-api migrate` runs before each start. The service account can read and create namespaces, read, create, change and delete `postgreses`, and read and change `deletedservices`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
 
 ## Layout
 

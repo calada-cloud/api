@@ -2,8 +2,8 @@ use calada_core::domain::{
     person::Person,
     resources::ResourceKind,
     service::{
-        AccessState, Availability, Backup, BackupSettings, Database, DatabaseDetails, Endpoint,
-        LastRequest, RefusalReason, RestoredFrom, Usage,
+        AccessState, Availability, Backup, BackupSettings, Database, DatabaseDetails,
+        DeletedDatabase, Endpoint, LastRequest, RefusalReason, RestoredFrom, Usage,
     },
 };
 use calada_handlers::resources::ResourcesResponse;
@@ -172,6 +172,36 @@ pub struct RestoredFromResponse {
     name: String,
     #[schema(required)]
     at: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DeletedService)]
+pub struct DeletedServiceResponse {
+    kind: &'static str,
+    project: String,
+    name: String,
+    version: String,
+    copies: i64,
+    resources: ResourcesResponse,
+    deleted_at: String,
+    #[schema(required)]
+    recoverable_until: Option<String>,
+}
+
+impl From<DeletedDatabase> for DeletedServiceResponse {
+    fn from(database: DeletedDatabase) -> Self {
+        Self {
+            kind: "database",
+            project: database.project.to_string(),
+            name: database.name,
+            version: database.version,
+            copies: database.copies,
+            resources: database.resources.into(),
+            deleted_at: database.deleted_at.to_string(),
+            recoverable_until: database.recoverable_until.map(|at| at.to_string()),
+        }
+    }
 }
 
 impl From<Database> for DatabaseResponse {

@@ -185,7 +185,7 @@ async fn simultaneous_changes_never_exceed_the_quota() {
 }
 
 #[tokio::test]
-async fn a_deleted_database_is_gone_and_frees_its_quota() {
+async fn a_deleted_database_is_no_longer_a_service() {
     with_a_database(async |platform| {
         let (status, _) = platform.delete("lea", DATABASE).await;
         assert_eq!(status, StatusCode::NO_CONTENT);

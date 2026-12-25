@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 cnpg=1.31.0
 # No image of granit is published yet: https://github.com/calada-cloud/granit/issues/3
 granit=42dcbbe789418a09666ac011b70d8023bd5e292a
+contracts=e76de0ba58c35d3e8a74ef4743b7948cd43ff696
 k3d=${K3D_CLUSTER:-calada-e2e}
 KUBECONFIG=$(k3d kubeconfig write "$k3d")
 export KUBECONFIG
@@ -52,7 +53,8 @@ download() { # download <file> <url>: kubectl does not retry
 source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
 download cnpg.yaml "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$cnpg/cnpg-$cnpg.yaml" & cnpg_file=$!
 download postgres.yaml "$source/contract/postgres.yaml" & contract_file=$!
-download granit.yaml "$source/deploy/granit.yaml" & all $! $cnpg_file $contract_file
+download deleted-service.yaml "https://raw.githubusercontent.com/calada-cloud/contracts/$contracts/crds/deleted-service.yaml" & deleted_file=$!
+download granit.yaml "$source/deploy/granit.yaml" & all $! $cnpg_file $contract_file $deleted_file
 
 image calada-api:dev "${API_IMAGE:-}" . & api=$!
 image granit:dev "${GRANIT_IMAGE:-}" "https://github.com/calada-cloud/granit.git#$granit" & all $! $api
@@ -61,7 +63,7 @@ if docker run --rm --entrypoint sh calada-api:dev -c true 2>/dev/null; then echo
 echo "ok   the image has no shell"
 
 kubectl apply --server-side -f "$work/cnpg.yaml"
-kubectl apply -f "$work/postgres.yaml"
+kubectl apply -f "$work/postgres.yaml" -f "$work/deleted-service.yaml"
 kubectl create namespace calada
 kubectl -n calada create configmap create-ferriskey --from-file=deploy/postgres/create-ferriskey.sql
 kubectl apply -f tests/e2e/dependencies.yaml
@@ -152,3 +154,6 @@ same "Léa resizes the database" "200 200m" "$(status "$resized") $(body "$resiz
 same "Karim deletes the database" 204 "$(status "$(call "$karim" $services/boutique-db '' DELETE)")"
 kubectl -n boutique-ete wait --for delete --timeout 60s postgres/boutique-db
 same "it is gone" 404 "$(status "$(call "$lea" $services/boutique-db)")"
+# This granit keeps no data: https://github.com/calada-cloud/api/issues/9
+deleted=$(call "$lea" /projects/boutique-ete/deleted-services)
+same "nothing is left to recover" "200 0" "$(status "$deleted") $(body "$deleted" '.items | length')"

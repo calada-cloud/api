@@ -12,7 +12,7 @@ use crate::domain::{
     project::Project,
     service::{
         Availability, CreateDatabase, CreationMark, Database, DatabaseDetails, DatabasePatch,
-        LastRequest,
+        DeletedDatabase, LastRequest,
         access::{AccessRole, Beneficiary, BeneficiaryKind},
         change::ServiceChange,
         creation::{ReservedDatabase, ServiceCreation},
@@ -36,6 +36,34 @@ impl CaladaUseCase {
         }
         let projects = self.list_projects(caller).await?;
         self.platform.list(&projects).await
+    }
+
+    pub async fn list_deleted_services(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<Vec<DeletedDatabase>, CoreError> {
+        let project = self.visible_project(caller, project).await?;
+        Ok(self.platform.inventory(&[project]).await?.deleted)
+    }
+
+    pub async fn recover_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<DatabaseDetails, CoreError> {
+        let recovered = self.bring_back_database(caller, project, name).await?;
+        let mut database = recovered.into_result()?;
+        database.availability = Availability::Starting;
+        database.last_request = LastRequest::Pending;
+        database.created_by = None;
+        database.access.items.clear();
+        Ok(DatabaseDetails {
+            database,
+            created_by: None,
+            access_names: Vec::new(),
+        })
     }
 
     pub async fn get_service(
@@ -131,6 +159,24 @@ impl CaladaUseCase {
             databases: &self.platform,
         }
         .delete(caller, project, name)
+        .await
+    }
+
+    #[transactional(project, quota, creation, audit)]
+    async fn bring_back_database(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<Decision<Database>, CoreError> {
+        ServiceChange {
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .recover(caller, project, name)
         .await
     }
 

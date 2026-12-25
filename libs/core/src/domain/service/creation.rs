@@ -1,4 +1,4 @@
-use calada_common::CoreError;
+use calada_common::{CoreError, TakenBy};
 use uuid::Uuid;
 
 use super::{Backup, CreateDatabase, RestoreFrom, name_taken, ports::Databases};
@@ -93,6 +93,10 @@ where
         let name = &command.name;
         if usage.find(&project.id, name).is_some() || usage.is_pending(&project.id, name) {
             return Err(name_taken(name));
+        }
+        if usage.find_deleted(&project.id, name).is_some() {
+            let message = format!("A deleted service still uses the name {name}.");
+            return Err(CoreError::NameTaken(TakenBy::DeletedService, message));
         }
         limits.check(team, usage.total(), Resources::default(), command.total())?;
         if !self.creations.insert(creation).await? {

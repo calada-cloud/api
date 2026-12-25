@@ -91,6 +91,27 @@ where
         self.record(attempt, result).await
     }
 
+    pub async fn recover(
+        mut self,
+        caller: &Caller,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Result<Decision<Database>, CoreError> {
+        let Some(project) = self.projects.find(project, &caller.person.id).await? else {
+            return Ok(Decision::Refused(CoreError::NotFound));
+        };
+        let mut attempt = Attempt {
+            caller,
+            project: &project,
+            name,
+            action: AuditAction::ServiceRecover,
+            beneficiary: None,
+            changes: Vec::new(),
+        };
+        let result = self.bring_back(&mut attempt).await;
+        self.record(attempt, result).await
+    }
+
     /// Without a role, the access is removed.
     pub async fn set_access(
         mut self,
@@ -166,6 +187,16 @@ where
             true => Ok(()),
             false => Err(CoreError::NotFound),
         }
+    }
+
+    async fn bring_back(&mut self, attempt: &mut Attempt<'_>) -> Result<Database, CoreError> {
+        let Attempt { project, name, .. } = *attempt;
+        may_change_services(attempt.caller, project.role).into_result()?;
+        self.quotas.lock(&project.team.id).await?;
+        let recovered = self.databases.recover(project, name).await?;
+        let database = recovered.ok_or(CoreError::NotFound)?;
+        attempt.changes = database.recovery();
+        Ok(database)
     }
 
     async fn replace_access(
