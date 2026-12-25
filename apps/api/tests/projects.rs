@@ -318,8 +318,11 @@ async fn an_audit_entry_is_erased_after_one_year_and_not_before() {
                    SELECT gen_random_uuid(), now() - make_interval(days => days), days::text, 'Karim', 'project.create', 'allowed'
                    FROM unnest(ARRAY[367, 364, 0]) AS days";
         sqlx::query(sql).execute(&platform.pool).await.unwrap();
-        let erased = platform.usecase.erase_expired_audit_entries().await.unwrap();
-        assert_eq!(erased, 1);
+        let (one, other) = tokio::join!(
+            platform.usecase.erase_expired_audit_entries(),
+            platform.usecase.erase_expired_audit_entries(),
+        );
+        assert_eq!(one.unwrap() + other.unwrap(), 1);
         let kept = platform.audit().await;
         assert_eq!([&kept[0]["actor"], &kept[1]["actor"]], ["364", "0"]);
     })

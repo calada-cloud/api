@@ -48,6 +48,7 @@ calada-auth = { path = "libs/auth" }
 calada-common = { path = "libs/common" }
 calada-core = { path = "libs/core" }
 calada-handlers = { path = "libs/handlers" }
+calada-handlers-audit = { path = "libs/handlers-audit" }
 calada-handlers-catalog = { path = "libs/handlers-catalog" }
 calada-handlers-identity = { path = "libs/handlers-identity" }
 calada-handlers-platform = { path = "libs/handlers-platform" }

@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted, accesses given, and quotas and rules changed. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** Projects can be created. Databases can be created, changed and deleted, accesses given, quotas and rules changed, and the audit log read. `restoreFrom` answers 400, and [the open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -70,6 +70,10 @@ A change checks only what it adds: lowering a database is never refused, even in
 
 An access is one line of `spec.access` on the `Postgres` resource. It has no effect until the platform says so in `access.state`, and granit does not grant accesses yet.
 
+## Audit log
+
+Every change leaves one entry in `audit.entries`, whether it was made, refused or failed. The infra team reads the whole log. The members of a project read the changes that were made in it. An entry never changes: triggers refuse it. It is erased after one year.
+
 ## In a cluster
 
 [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`. It needs an image named `calada-api:dev`, which is not published yet, and two objects that it does not contain:
@@ -87,7 +91,7 @@ An access is one line of `spec.access` on the `Postgres` resource. It has no eff
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-identity`, `-catalog`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
+| `libs/handlers-audit`, `-identity`, `-catalog`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |

@@ -348,6 +348,7 @@ dependencies = [
  "calada-auth",
  "calada-core",
  "calada-handlers",
+ "calada-handlers-audit",
  "calada-handlers-catalog",
  "calada-handlers-identity",
  "calada-handlers-platform",
@@ -441,6 +442,22 @@ dependencies = [
  "tokio",
  "tracing",
  "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-audit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-common",
+ "calada-core",
+ "calada-handlers",
+ "jiff",
+ "serde",
+ "serde_json",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

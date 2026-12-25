@@ -13,6 +13,7 @@ calada-args.workspace = true
 calada-auth.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
+calada-handlers-audit.workspace = true
 calada-handlers-catalog.workspace = true
 calada-handlers-identity.workspace = true
 calada-handlers-platform.workspace = true
