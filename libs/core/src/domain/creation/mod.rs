@@ -41,8 +41,9 @@ impl PendingCreation {
             },
             outcome,
             team: &self.team,
-            project: &self.project,
+            project: Some(&self.project),
             database: self.database.as_ref().map(|database| &database.name),
+            beneficiary: None,
             changes: &self.changes,
         }
     }
@@ -68,6 +69,15 @@ pub enum CreationOutcome<T = ()> {
 pub enum Decision<T> {
     Allowed(T),
     Refused(CoreError),
+}
+
+impl<T> From<Result<T, CoreError>> for Decision<T> {
+    fn from(result: Result<T, CoreError>) -> Self {
+        match result {
+            Ok(value) => Self::Allowed(value),
+            Err(refusal) => Self::Refused(refusal),
+        }
+    }
 }
 
 impl<T> Decision<T> {

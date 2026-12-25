@@ -348,13 +348,17 @@ dependencies = [
  "calada-auth",
  "calada-core",
  "calada-handlers",
+ "calada-handlers-audit",
  "calada-handlers-catalog",
  "calada-handlers-identity",
+ "calada-handlers-platform",
  "calada-handlers-projects",
+ "calada-handlers-quotas",
  "calada-handlers-services",
  "clap",
  "dotenvy",
  "futures",
+ "jiff",
  "jsonschema",
  "serde_json",
  "serde_yaml_ng",
@@ -435,8 +439,25 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "tokio",
  "tracing",
  "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-audit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-common",
+ "calada-core",
+ "calada-handlers",
+ "jiff",
+ "serde",
+ "serde_json",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -464,6 +485,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "calada-handlers-platform"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-core",
+ "calada-handlers",
+ "jiff",
+ "serde",
+ "utoipa",
+]
+
+[[package]]
 name = "calada-handlers-projects"
 version = "0.1.0"
 dependencies = [
@@ -473,7 +507,19 @@ dependencies = [
  "calada-core",
  "calada-handlers",
  "serde",
- "tokio",
+ "utoipa",
+]
+
+[[package]]
+name = "calada-handlers-quotas"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "axum-extra",
+ "calada-common",
+ "calada-core",
+ "calada-handlers",
+ "serde",
  "utoipa",
 ]
 
@@ -487,7 +533,6 @@ dependencies = [
  "calada-core",
  "calada-handlers",
  "serde",
- "tokio",
  "utoipa",
 ]
 

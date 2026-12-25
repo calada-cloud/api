@@ -32,6 +32,10 @@ impl Resources {
         }
     }
 
+    pub fn formatted(self) -> [String; 3] {
+        RESOURCE_KINDS.map(|kind| kind.format(self.get(kind)))
+    }
+
     pub fn times(self, copies: i64) -> Self {
         self.map(|amount| amount.saturating_mul(copies))
     }
@@ -50,6 +54,16 @@ impl Resources {
             cpu_millicores: (self.cpu_millicores - other.cpu_millicores).max(0),
             memory_mib: (self.memory_mib - other.memory_mib).max(0),
             storage_mib: (self.storage_mib - other.storage_mib).max(0),
+        }
+    }
+
+    /// Zero for each resource of which `other` has none.
+    pub fn only_where(self, other: Self) -> Self {
+        let keep = |amount, other| if other > 0 { amount } else { 0 };
+        Self {
+            cpu_millicores: keep(self.cpu_millicores, other.cpu_millicores),
+            memory_mib: keep(self.memory_mib, other.memory_mib),
+            storage_mib: keep(self.storage_mib, other.storage_mib),
         }
     }
 

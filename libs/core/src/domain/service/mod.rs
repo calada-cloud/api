@@ -1,10 +1,14 @@
+pub mod access;
+pub mod change;
 pub mod creation;
 pub mod ports;
 
 use calada_common::CoreError;
 use jiff::Timestamp;
+use serde_json::Value;
 use uuid::Uuid;
 
+use self::access::Beneficiary;
 use super::{
     audit::Change,
     identifier::Identifier,
@@ -33,6 +37,8 @@ pub struct Database {
     pub backup_settings: BackupSettings,
     pub retain_days: i64,
     pub restored_from: Option<RestoredFrom>,
+    /// Changes each time the platform writes the database
+    pub revision: Option<String>,
 }
 
 /// A database, with the names of the people it mentions.
@@ -133,6 +139,17 @@ pub struct CreateDatabase {
     pub retain_days: i64,
 }
 
+/// What to replace. `None` does not change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DatabasePatch {
+    /// Of each copy
+    pub resources: Option<Resources>,
+    pub copies: Option<i64>,
+    pub backup_settings: Option<BackupSettings>,
+    pub retain_days: Option<i64>,
+    pub access: Option<Vec<Access>>,
+}
+
 /// What makes a resource recognizable as the result of one creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreationMark {
@@ -140,9 +157,39 @@ pub struct CreationMark {
     pub actor: PersonId,
 }
 
+impl Access {
+    pub fn new(beneficiary: &Beneficiary, role: &str) -> Self {
+        Self {
+            kind: beneficiary.kind().as_str().to_owned(),
+            id: beneficiary.id().to_owned(),
+            role: role.to_owned(),
+        }
+    }
+
+    pub fn is_of(&self, beneficiary: &Beneficiary) -> bool {
+        self.kind == beneficiary.kind().as_str() && self.id == beneficiary.id()
+    }
+}
+
 impl Database {
     pub fn total(&self) -> Resources {
         self.resources.times(self.copies)
+    }
+
+    fn fields(&self) -> Vec<(&'static str, Value)> {
+        let mut fields = vec![("/version", self.version.as_str().into())];
+        fields.extend(resource_fields(&self.resources));
+        fields.push(("/copies", self.copies.into()));
+        fields.extend(backup_fields(&self.backup_settings));
+        fields.push(("/retainDays", self.retain_days.into()));
+        fields
+    }
+
+    pub fn removal(&self) -> Vec<Change> {
+        let fields = self.fields().into_iter();
+        fields
+            .map(|(path, before)| Change::between(path, before, Value::Null))
+            .collect()
     }
 }
 
@@ -152,26 +199,87 @@ impl CreateDatabase {
     }
 
     pub fn changes(&self) -> Vec<Change> {
-        let amount = |kind: ResourceKind| kind.format(self.resources.get(kind));
-        vec![
+        let mut changes = vec![
             Change::set("/name", self.name.as_str()),
             Change::set("/version", self.version.as_str()),
-            Change::set("/resources/cpu", amount(ResourceKind::Cpu)),
-            Change::set("/resources/memory", amount(ResourceKind::Memory)),
-            Change::set("/resources/storage", amount(ResourceKind::Storage)),
-            Change::set("/copies", self.copies),
-            Change::set("/backupSettings/enabled", self.backup_settings.enabled),
-            Change::set(
-                "/backupSettings/schedule",
-                self.backup_settings.schedule.as_str(),
-            ),
-            Change::set(
-                "/backupSettings/retentionDays",
-                self.backup_settings.retention_days,
-            ),
-            Change::set("/retainDays", self.retain_days),
-        ]
+        ];
+        let whole = DatabasePatch {
+            resources: Some(self.resources),
+            copies: Some(self.copies),
+            backup_settings: Some(self.backup_settings.clone()),
+            retain_days: Some(self.retain_days),
+            access: None,
+        };
+        changes.extend(whole.requested());
+        changes
     }
+}
+
+impl DatabasePatch {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Without the accesses, which have their own audit entries.
+    fn fields(&self) -> Vec<(&'static str, Value)> {
+        let mut fields = Vec::new();
+        fields.extend(self.resources.iter().flat_map(resource_fields));
+        fields.extend(self.copies.map(|copies| ("/copies", copies.into())));
+        fields.extend(self.backup_settings.iter().flat_map(backup_fields));
+        fields.extend(self.retain_days.map(|days| ("/retainDays", days.into())));
+        fields
+    }
+
+    /// What is asked for, when what it replaces is not known.
+    pub fn requested(&self) -> Vec<Change> {
+        let fields = self.fields().into_iter();
+        fields
+            .map(|(path, after)| Change::set(path, after))
+            .collect()
+    }
+
+    /// Only what differs.
+    pub fn changes(&self, current: &Database) -> Vec<Change> {
+        let current = current.fields();
+        let before = |path: &str| {
+            let found = current.iter().find(|(known, _)| *known == path);
+            found.map_or(Value::Null, |(_, value)| value.clone())
+        };
+        self.fields()
+            .into_iter()
+            .map(|(path, after)| Change::between(path, before(path), after))
+            .filter(|change| change.before != change.after)
+            .collect()
+    }
+
+    pub fn is_applied_to(&self, database: &Database) -> bool {
+        let access = self.access.as_ref();
+        self.changes(database).is_empty()
+            && access.is_none_or(|items| *items == database.access.items)
+    }
+}
+
+fn resource_fields(resources: &Resources) -> [(&'static str, Value); 3] {
+    let amount = |kind: ResourceKind| Value::from(kind.format(resources.get(kind)));
+    [
+        ("/resources/cpu", amount(ResourceKind::Cpu)),
+        ("/resources/memory", amount(ResourceKind::Memory)),
+        ("/resources/storage", amount(ResourceKind::Storage)),
+    ]
+}
+
+fn backup_fields(settings: &BackupSettings) -> [(&'static str, Value); 3] {
+    [
+        ("/backupSettings/enabled", settings.enabled.into()),
+        (
+            "/backupSettings/schedule",
+            settings.schedule.as_str().into(),
+        ),
+        (
+            "/backupSettings/retentionDays",
+            settings.retention_days.into(),
+        ),
+    ]
 }
 
 pub fn name_taken(name: &Identifier) -> CoreError {

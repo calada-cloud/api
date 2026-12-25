@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{Condition, Time};
 use kube::{CustomResource, ResourceExt};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 use crate::domain::{
     identifier::Identifier,
@@ -12,7 +13,8 @@ use crate::domain::{
     resources::{ResourceKind, Resources},
     service::{
         Access, AccessList, AccessState, Availability, Backup, BackupSettings, CreateDatabase,
-        CreationMark, Database, Endpoint, LastRequest, RefusalReason, RestoredFrom, Usage,
+        CreationMark, Database, DatabasePatch, Endpoint, LastRequest, RefusalReason, RestoredFrom,
+        Usage,
     },
 };
 
@@ -211,20 +213,11 @@ impl PostgresStatus {
 
 impl Postgres {
     pub fn requested(database: &CreateDatabase, mark: &CreationMark) -> Self {
-        let amount = |kind: ResourceKind| kind.format(database.resources.get(kind));
         let spec = PostgresSpec {
             version: database.version.clone(),
             replicas: database.copies,
-            resources: ResourcesSpec {
-                cpu: amount(ResourceKind::Cpu),
-                memory: amount(ResourceKind::Memory),
-                storage: amount(ResourceKind::Storage),
-            },
-            backup: BackupSpec {
-                enabled: database.backup_settings.enabled,
-                schedule: database.backup_settings.schedule.clone(),
-                retention_days: database.backup_settings.retention_days,
-            },
+            resources: ResourcesSpec::from(&database.resources),
+            backup: BackupSpec::from(&database.backup_settings),
             deletion: DeletionSpec {
                 retain_days: database.retain_days,
             },
@@ -239,6 +232,28 @@ impl Postgres {
         postgres
     }
 
+    /// A merge patch, refused by Kubernetes when `revision` is not the latest one.
+    pub fn change(revision: Option<&str>, patch: &DatabasePatch) -> Value {
+        let mut spec = Map::new();
+        if let Some(resources) = &patch.resources {
+            spec.insert("resources".into(), json!(ResourcesSpec::from(resources)));
+        }
+        if let Some(copies) = patch.copies {
+            spec.insert("replicas".into(), json!(copies));
+        }
+        if let Some(settings) = &patch.backup_settings {
+            spec.insert("backup".into(), json!(BackupSpec::from(settings)));
+        }
+        if let Some(retain_days) = patch.retain_days {
+            spec.insert("deletion".into(), json!(DeletionSpec { retain_days }));
+        }
+        if let Some(accesses) = &patch.access {
+            let accesses = accesses.iter().map(AccessSpec::from).collect::<Vec<_>>();
+            spec.insert("access".into(), json!(accesses));
+        }
+        json!({"metadata": {"resourceVersion": revision}, "spec": spec})
+    }
+
     pub fn comes_from(&self, creation: uuid::Uuid) -> bool {
         let mark = self.annotations().get(CREATION);
         mark.is_some_and(|mark| *mark == creation.to_string())
@@ -249,6 +264,7 @@ impl Postgres {
         let created_by = self.annotations().get(CREATED_BY).cloned();
         let created_at = self.creation_timestamp().map(|at| at.0).unwrap_or_default();
         let generation = self.metadata.generation;
+        let revision = self.metadata.resource_version.clone();
         let status = self.status.unwrap_or_default();
         let spec = self.spec;
         // The CRD validates quantities, so this one is only too large to be counted: it must
@@ -289,7 +305,39 @@ impl Postgres {
                 name: source.name,
                 at: source.at.map(|at| at.0),
             }),
+            revision,
             version: status.version.unwrap_or(spec.version),
+        }
+    }
+}
+
+impl From<&Resources> for ResourcesSpec {
+    fn from(resources: &Resources) -> Self {
+        let amount = |kind: ResourceKind| kind.format(resources.get(kind));
+        Self {
+            cpu: amount(ResourceKind::Cpu),
+            memory: amount(ResourceKind::Memory),
+            storage: amount(ResourceKind::Storage),
+        }
+    }
+}
+
+impl From<&BackupSettings> for BackupSpec {
+    fn from(settings: &BackupSettings) -> Self {
+        Self {
+            enabled: settings.enabled,
+            schedule: settings.schedule.clone(),
+            retention_days: settings.retention_days,
+        }
+    }
+}
+
+impl From<&Access> for AccessSpec {
+    fn from(access: &Access) -> Self {
+        Self {
+            kind: access.kind.clone(),
+            name: access.id.clone(),
+            role: access.role.clone(),
         }
     }
 }
@@ -306,8 +354,6 @@ impl From<AccessSpec> for Access {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
-
     use super::*;
 
     const AT: &str = "2026-12-25T03:00:00Z";

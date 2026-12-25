@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cnpg=1.31.0
 # No image of granit is published yet: https://github.com/calada-cloud/granit/issues/3
-granit=ca48288f5a0f2919db1b7854d40352c1abb6fa84
+granit=42dcbbe789418a09666ac011b70d8023bd5e292a
 k3d=${K3D_CLUSTER:-calada-e2e}
 KUBECONFIG=$(k3d kubeconfig write "$k3d")
 export KUBECONFIG
@@ -94,8 +94,8 @@ token() { # FerrisKey puts the host of the request in `iss`.
     -d grant_type=password -d client_id=calada-console -d "username=$1" \
     --data-urlencode 'password=Calada-Sample-2026!' | jq -r .access_token
 }
-call() { # call <token> <path> [json]: prints the status, then the body
-  curl -sS -o "$work/body" -w '%{http_code} ' "http://localhost:14200/api/v1$2" -H "Authorization: Bearer $1" ${3:+-d "$3"}
+call() { # call <token> <path> [json, or nothing] [method]: prints the status, then the body
+  curl -sS -o "$work/body" -w '%{http_code} ' "http://localhost:14200/api/v1$2" -H "Authorization: Bearer $1" ${3:+-d "$3"} ${4:+-X "$4"}
   cat "$work/body"
 }
 status() { echo "${1%% *}"; }
@@ -107,6 +107,7 @@ database() { # database <name> <cpu> <memory>
 karim=$(token karim.haddad)
 lea=$(token lea.martin)
 samira=$(token samira.benali)
+marc=$(token marc.lefort)
 
 same "nobody enters without a token" 401 "$(status "$(call none /session)")"
 same "Léa signs in with FerrisKey" "Léa Martin" "$(body "$(call "$lea" /session)" .person.name)"
@@ -127,7 +128,7 @@ same "the audit log has both" "boutique-db allowed, stock-db refused quota_excee
   "$(kubectl -n calada exec deploy/postgres -- psql -U calada -Atc "$audit")"
 
 account=system:serviceaccount:calada:calada-api
-for action in "get secrets" "list secrets" "delete namespaces" "patch namespaces" "delete postgreses.calada.cloud" "patch postgreses.calada.cloud"; do
+for action in "get secrets" "list secrets" "delete namespaces" "patch namespaces" "delete pods" "delete persistentvolumeclaims" "patch nodes"; do
   # shellcheck disable=SC2086
   same "the API cannot $action" no "$(kubectl auth can-i $action --all-namespaces --as "$account" 2>/dev/null || true)"
 done
@@ -140,3 +141,14 @@ done
 same "Léa sees the database online" "online 1 applied" \
   "$(body "$seen" '"\(.availability) \(.readyCopies) \(.lastRequest.state)"')"
 same "with its address" boutique-db "$(body "$seen" .endpoint.host | cut -d. -f1 | sed 's/-rw$//')"
+
+platform=$(call "$marc" /platform)
+same "the infra team sees what the database reserves" "200 true 250m 512Mi 1Gi" \
+  "$(status "$platform") $(body "$platform" '.machines[0] | "\(.online) \(.used.cpu) \(.used.memory) \(.used.storage)"')"
+same "Karim gives an access" 204 \
+  "$(status "$(call "$karim" $services/boutique-db/access/Application/boutique-api '{"role": "read"}' PUT)")"
+resized=$(call "$lea" $services/boutique-db '{"resources": {"cpu": "200m", "memory": "512Mi", "storage": "1Gi"}}' PATCH)
+same "Léa resizes the database" "200 200m" "$(status "$resized") $(body "$resized" .resources.cpu)"
+same "Karim deletes the database" 204 "$(status "$(call "$karim" $services/boutique-db '' DELETE)")"
+kubectl -n boutique-ete wait --for delete --timeout 60s postgres/boutique-db
+same "it is gone" 404 "$(status "$(call "$lea" $services/boutique-db)")"

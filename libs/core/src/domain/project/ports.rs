@@ -21,6 +21,8 @@ pub trait ProjectRepository: Send {
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<Project>, CoreError>> + Send;
 
+    fn every(&mut self) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
+
     fn of_team(
         &mut self,
         team: &Identifier,

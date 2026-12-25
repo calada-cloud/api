@@ -24,6 +24,8 @@ pub enum Failure {
     Down,
     /// Requests are executed, but their answer is lost.
     LostAnswers,
+    /// As `LostAnswers`, for a patch and a deletion only.
+    LostChanges,
     /// The service account lacks a right.
     Forbidden,
 }
@@ -33,6 +35,9 @@ struct Cluster {
     namespaces: BTreeMap<String, Value>,
     /// By namespace, then by name
     postgreses: BTreeMap<(String, String), Value>,
+    nodes: BTreeMap<String, Value>,
+    pods: Vec<Value>,
+    claims: Vec<Value>,
     failure: Option<Failure>,
 }
 
@@ -48,6 +53,9 @@ impl FakeCluster {
                 post(create_namespace).get(list_namespaces),
             )
             .route("/api/v1/namespaces/{name}", get(get_namespace))
+            .route("/api/v1/nodes", get(list_nodes))
+            .route("/api/v1/pods", get(list_pods))
+            .route("/api/v1/persistentvolumeclaims", get(list_claims))
             .route(
                 "/apis/calada.cloud/v1alpha1/postgreses",
                 get(list_all_postgreses),
@@ -58,7 +66,9 @@ impl FakeCluster {
             )
             .route(
                 "/apis/calada.cloud/v1alpha1/namespaces/{namespace}/postgreses/{name}",
-                get(get_postgres),
+                get(get_postgres)
+                    .patch(patch_postgres)
+                    .delete(delete_postgres),
             )
             .with_state(self.clone());
         KubernetesPlatform::new(Client::new(api, "default"))
@@ -83,6 +93,39 @@ impl FakeCluster {
         self.lock().namespaces.remove(name);
     }
 
+    pub fn set_node(&self, name: &str, ready: bool, cpu: &str, memory: &str, storage: &str) {
+        let ready = if ready { "True" } else { "Unknown" };
+        let node = json!({
+            "metadata": {"name": name},
+            "status": {
+                "allocatable": {"cpu": cpu, "memory": memory, "ephemeral-storage": storage},
+                "conditions": [{"type": "Ready", "status": ready}],
+            },
+        });
+        self.lock().nodes.insert(name.to_owned(), node);
+    }
+
+    /// A pod with one container and one volume of 10Gi.
+    pub fn add_pod(&self, namespace: &str, node: &str, phase: &str, cpu: &str, memory: &str) {
+        let mut cluster = self.lock();
+        let name = format!("pod-{}", cluster.pods.len());
+        let volume = json!({"name": "data", "persistentVolumeClaim": {"claimName": name}});
+        let requests = json!({"cpu": cpu, "memory": memory});
+        cluster.pods.push(json!({
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {
+                "nodeName": node,
+                "containers": [{"name": "main", "resources": {"requests": requests}}],
+                "volumes": [volume],
+            },
+            "status": {"phase": phase},
+        }));
+        cluster.claims.push(json!({
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {"resources": {"requests": {"storage": "10Gi"}}},
+        }));
+    }
+
     /// As `kubectl apply` would.
     pub fn add_postgres(&self, namespace: &str, name: &str, spec: Value) {
         let postgres = json!({"metadata": {"name": name}, "spec": spec});
@@ -101,7 +144,10 @@ impl FakeCluster {
     /// As the operator would.
     pub fn set_status(&self, namespace: &str, name: &str, status: Value) {
         let key = (namespace.to_owned(), name.to_owned());
-        self.lock().postgreses.get_mut(&key).unwrap()["status"] = status;
+        let mut cluster = self.lock();
+        let postgres = cluster.postgreses.get_mut(&key).unwrap();
+        postgres["status"] = status;
+        next_revision(postgres);
     }
 
     fn lock(&self) -> MutexGuard<'_, Cluster> {
@@ -120,6 +166,7 @@ impl Cluster {
         postgres["kind"] = json!("Postgres");
         postgres["metadata"]["namespace"] = json!(namespace);
         postgres["metadata"]["generation"] = json!(1);
+        postgres["metadata"]["resourceVersion"] = json!("1");
         postgres["metadata"]["creationTimestamp"] = json!("2026-12-25T09:12:00Z");
         self.postgreses.insert(key, postgres.clone());
         (StatusCode::CREATED, Json(postgres))
@@ -130,15 +177,47 @@ impl Cluster {
         (StatusCode::OK, Json(list))
     }
 
+    fn change(&mut self, request: impl FnOnce(&mut Self) -> Answer) -> Answer {
+        let answer = self.answer(request);
+        match self.failure {
+            Some(Failure::LostChanges) => status(StatusCode::GATEWAY_TIMEOUT),
+            _ => answer,
+        }
+    }
+
     fn answer(&mut self, request: impl FnOnce(&mut Self) -> Answer) -> Answer {
         match self.failure {
             None => request(self),
+            Some(Failure::LostChanges) => request(self),
             Some(Failure::Down) => status(StatusCode::SERVICE_UNAVAILABLE),
             Some(Failure::Forbidden) => status(StatusCode::FORBIDDEN),
             Some(Failure::LostAnswers) => {
                 let _lost = request(self);
                 status(StatusCode::GATEWAY_TIMEOUT)
             }
+        }
+    }
+}
+
+fn next_revision(postgres: &mut Value) {
+    let revision = postgres["metadata"]["resourceVersion"].as_str().unwrap();
+    let next = revision.parse::<u64>().unwrap() + 1;
+    postgres["metadata"]["resourceVersion"] = json!(next.to_string());
+}
+
+/// RFC 7386
+fn merge(target: &mut Value, patch: Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch;
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    for (name, value) in patch {
+        match value {
+            Value::Null => drop(target.as_object_mut().unwrap().remove(&name)),
+            value => merge(&mut target[&name], value),
         }
     }
 }
@@ -188,6 +267,27 @@ async fn list_namespaces(State(cluster): State<FakeCluster>) -> Answer {
     })
 }
 
+async fn list_nodes(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let nodes = cluster.nodes.values().collect();
+        cluster.list("NodeList", nodes)
+    })
+}
+
+async fn list_pods(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let pods = cluster.pods.iter().collect();
+        cluster.list("PodList", pods)
+    })
+}
+
+async fn list_claims(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let claims = cluster.claims.iter().collect();
+        cluster.list("PersistentVolumeClaimList", claims)
+    })
+}
+
 async fn list_all_postgreses(State(cluster): State<FakeCluster>) -> Answer {
     cluster.lock().answer(|cluster| {
         let postgreses = cluster.postgreses.values().collect();
@@ -223,6 +323,42 @@ async fn get_postgres(
         .lock()
         .answer(|cluster| match cluster.postgreses.get(&key) {
             Some(postgres) => (StatusCode::OK, Json(postgres.clone())),
+            None => status(StatusCode::NOT_FOUND),
+        })
+}
+
+async fn patch_postgres(
+    State(cluster): State<FakeCluster>,
+    Path(key): Path<(String, String)>,
+    Json(patch): Json<Value>,
+) -> Answer {
+    cluster.lock().change(|cluster| {
+        let Some(postgres) = cluster.postgreses.get_mut(&key) else {
+            return status(StatusCode::NOT_FOUND);
+        };
+        let expected = &patch["metadata"]["resourceVersion"];
+        if !expected.is_null() && *expected != postgres["metadata"]["resourceVersion"] {
+            return status(StatusCode::CONFLICT);
+        }
+        let before = postgres["spec"].clone();
+        merge(postgres, patch);
+        if postgres["spec"] != before {
+            next_revision(postgres);
+            let generation = postgres["metadata"]["generation"].as_i64().unwrap();
+            postgres["metadata"]["generation"] = json!(generation + 1);
+        }
+        (StatusCode::OK, Json(postgres.clone()))
+    })
+}
+
+async fn delete_postgres(
+    State(cluster): State<FakeCluster>,
+    Path(key): Path<(String, String)>,
+) -> Answer {
+    cluster
+        .lock()
+        .change(|cluster| match cluster.postgreses.remove(&key) {
+            Some(postgres) => (StatusCode::OK, Json(postgres)),
             None => status(StatusCode::NOT_FOUND),
         })
 }

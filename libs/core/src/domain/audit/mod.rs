@@ -1,16 +1,26 @@
 pub mod ports;
+pub mod reading;
 
 use calada_common::CoreError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{creation::ProjectRef, identifier::Identifier, person::Person, team::Team};
+use super::{
+    creation::ProjectRef, identifier::Identifier, person::Person, service::access::Beneficiary,
+    team::Team,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditAction {
     ProjectCreate,
     ServiceCreate,
+    ServiceUpdate,
+    ServiceDelete,
+    AccessGrant,
+    AccessRevoke,
+    QuotaUpdate,
+    RuleUpdate,
 }
 
 impl AuditAction {
@@ -18,6 +28,12 @@ impl AuditAction {
         match self {
             Self::ProjectCreate => "project.create",
             Self::ServiceCreate => "service.create",
+            Self::ServiceUpdate => "service.update",
+            Self::ServiceDelete => "service.delete",
+            Self::AccessGrant => "access.grant",
+            Self::AccessRevoke => "access.revoke",
+            Self::QuotaUpdate => "quota.update",
+            Self::RuleUpdate => "rule.update",
         }
     }
 }
@@ -29,6 +45,18 @@ pub enum AuditOutcome {
     Failed(CoreError),
 }
 
+impl AuditOutcome {
+    pub fn of<T>(result: &Result<T, CoreError>) -> Self {
+        match result {
+            Ok(_) => Self::Allowed,
+            Err(error @ (CoreError::Unavailable(_) | CoreError::Internal(_))) => {
+                Self::Failed(error.clone())
+            }
+            Err(error) => Self::Refused(error.clone()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     pub path: String,
@@ -37,6 +65,14 @@ pub struct Change {
 }
 
 impl Change {
+    pub fn between(path: &str, before: Value, after: Value) -> Self {
+        Self {
+            path: path.to_owned(),
+            before,
+            after,
+        }
+    }
+
     pub fn set(path: &str, after: impl Into<Value>) -> Self {
         Self {
             path: path.to_owned(),
@@ -46,6 +82,13 @@ impl Change {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditedBeneficiary<'a> {
+    pub beneficiary: &'a Beneficiary,
+    /// The name to display
+    pub name: &'a str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditEntry<'a> {
     pub id: Uuid,
@@ -53,7 +96,9 @@ pub struct AuditEntry<'a> {
     pub action: AuditAction,
     pub outcome: AuditOutcome,
     pub team: &'a Team,
-    pub project: &'a ProjectRef,
+    /// `None` when the change is about a team
+    pub project: Option<&'a ProjectRef>,
     pub database: Option<&'a Identifier>,
+    pub beneficiary: Option<AuditedBeneficiary<'a>>,
     pub changes: &'a [Change],
 }

@@ -98,6 +98,18 @@ impl Platform {
         self.send(who, Method::POST, path, Some(body)).await
     }
 
+    pub async fn patch(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(who, Method::PATCH, path, Some(body)).await
+    }
+
+    pub async fn put(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(who, Method::PUT, path, Some(body)).await
+    }
+
+    pub async fn delete(&self, who: &str, path: &str) -> (StatusCode, Value) {
+        self.send(who, Method::DELETE, path, None).await
+    }
+
     pub async fn send(
         &self,
         who: &str,
@@ -116,7 +128,10 @@ impl Platform {
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let body = serde_json::from_slice(&body).unwrap();
+        let body = match body.is_empty() {
+            true => Value::Null,
+            false => serde_json::from_slice(&body).unwrap(),
+        };
         contract::check(&method, path, status, &body);
         (status, body)
     }
@@ -138,7 +153,8 @@ impl Platform {
     pub async fn audit(&self) -> Vec<Value> {
         let sql =
             "SELECT jsonb_build_object('actor', actor_id, 'action', action, 'outcome', outcome,
-                       'team', team_id, 'project', project_id, 'service', service_name, 'changes', changes, 'error', error)
+                       'team', team_id, 'project', project_id, 'service', service_name, 'changes', changes, 'error', error,
+                       'beneficiary', beneficiary_name)
                    FROM audit.entries ORDER BY at, id";
         sqlx::query_scalar(sql).fetch_all(&self.pool).await.unwrap()
     }

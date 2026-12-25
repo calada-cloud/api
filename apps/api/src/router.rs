@@ -1,9 +1,12 @@
 use anyhow::Context;
 use axum::{Json, Router, http::HeaderValue, middleware, routing::get};
 use calada_handlers::{AppState, auth::authenticate, errors, health};
+use calada_handlers_audit as audit;
 use calada_handlers_catalog as catalog;
 use calada_handlers_identity as identity;
+use calada_handlers_platform as platform;
 use calada_handlers_projects as projects;
+use calada_handlers_quotas as quotas;
 use calada_handlers_services as services;
 use tower_http::{
     cors::{AllowHeaders, AllowMethods, CorsLayer},
@@ -28,6 +31,9 @@ pub fn router(state: AppState, allowed_origins: &[String]) -> anyhow::Result<Rou
         .merge(catalog::router())
         .merge(projects::router())
         .merge(services::router())
+        .merge(quotas::router())
+        .merge(platform::router())
+        .merge(audit::router())
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
 
     Ok(Router::new()
