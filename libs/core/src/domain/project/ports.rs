@@ -1,0 +1,43 @@
+use calada_common::CoreError;
+use uuid::Uuid;
+
+use super::Project;
+use crate::domain::{
+    creation::{CreationOutcome, PendingCreation},
+    identifier::Identifier,
+    person::Caller,
+};
+
+pub trait ProjectRepository: Send {
+    fn list(
+        &mut self,
+        caller: &Caller,
+    ) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
+
+    fn exists(
+        &mut self,
+        project: &Identifier,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
+    fn insert(
+        &mut self,
+        creation: &PendingCreation,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+}
+
+/// Where the services of a project run.
+pub trait ProjectSpaces: Send + Sync {
+    /// Never takes over a space that already exists, unless it carries `uid`.
+    fn create(
+        &self,
+        project: &Identifier,
+        uid: Uuid,
+    ) -> impl Future<Output = CreationOutcome> + Send;
+
+    /// What became of a creation whose answer was lost.
+    fn outcome(
+        &self,
+        project: &Identifier,
+        uid: Uuid,
+    ) -> impl Future<Output = Result<CreationOutcome, CoreError>> + Send;
+}

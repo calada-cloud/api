@@ -4,37 +4,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use calada_auth::AuthError;
-use calada_common::CoreError;
+use calada_common::{CoreError, ErrorCode, ErrorDetails};
 use serde::Serialize;
-use thiserror::Error;
 use utoipa::ToSchema;
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum ApiError {
-    #[error("Sign in to continue.")]
     Unauthenticated(String),
-
-    #[error("Nothing was found here.")]
-    NotFound,
-
-    #[error("The platform does not answer. Try again later.")]
-    Unavailable(String),
-
-    #[error("Something went wrong in Calada.")]
-    Internal(String),
+    Core(CoreError),
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    Unauthenticated,
-    NotFound,
-    Unavailable,
-    Internal,
-}
-
-#[derive(Debug, Default, Serialize, ToSchema)]
-pub struct ErrorDetails {}
 
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = Error)]
@@ -45,34 +23,21 @@ pub struct ApiErrorResponse {
     pub details: ErrorDetails,
 }
 
-impl ApiError {
-    fn code(&self) -> ErrorCode {
-        match self {
-            Self::Unauthenticated(_) => ErrorCode::Unauthenticated,
-            Self::NotFound => ErrorCode::NotFound,
-            Self::Unavailable(_) => ErrorCode::Unavailable,
-            Self::Internal(_) => ErrorCode::Internal,
-        }
-    }
-}
-
-impl ErrorCode {
-    fn status(self) -> StatusCode {
-        match self {
-            Self::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-        }
+fn status_of(code: ErrorCode) -> StatusCode {
+    match code {
+        ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
+        ErrorCode::Unauthenticated => StatusCode::UNAUTHORIZED,
+        ErrorCode::Forbidden => StatusCode::FORBIDDEN,
+        ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::NameTaken => StatusCode::CONFLICT,
+        ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
 impl From<CoreError> for ApiError {
     fn from(error: CoreError) -> Self {
-        match error {
-            CoreError::Unavailable(cause) => Self::Unavailable(cause),
-            CoreError::Internal(cause) => Self::Internal(cause),
-        }
+        Self::Core(error)
     }
 }
 
@@ -80,28 +45,43 @@ impl From<AuthError> for ApiError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::Rejected(cause) => Self::Unauthenticated(cause),
-            AuthError::Unavailable(cause) => Self::Unavailable(cause),
+            AuthError::Unavailable(cause) => Self::Core(CoreError::Unavailable(cause)),
+        }
+    }
+}
+
+impl From<&ApiError> for ApiErrorResponse {
+    fn from(error: &ApiError) -> Self {
+        let (code, message, details) = match error {
+            ApiError::Unauthenticated(_) => (
+                ErrorCode::Unauthenticated,
+                "Sign in to continue.".into(),
+                ErrorDetails::default(),
+            ),
+            ApiError::Core(error) => (error.code(), error.public_message(), error.details()),
+        };
+        Self {
+            code,
+            message: message.into_owned(),
+            status: status_of(code).as_u16(),
+            details,
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let code = self.code();
-        let status = code.status();
-        if status.is_server_error() {
-            tracing::error!(error = ?self, "request failed");
-        } else if let Self::Unauthenticated(cause) = &self {
-            tracing::info!(cause, "sign-in refused");
+        let body = ApiErrorResponse::from(&self);
+        let status = status_of(body.code);
+        match &self {
+            Self::Unauthenticated(cause) => tracing::info!(cause, "sign-in refused"),
+            Self::Core(cause) if status.is_server_error() => {
+                tracing::error!(%cause, "request failed");
+            }
+            Self::Core(_) => {}
         }
-        let body = ApiErrorResponse {
-            code,
-            message: self.to_string(),
-            status: status.as_u16(),
-            details: ErrorDetails::default(),
-        };
         let mut response = (status, Json(body)).into_response();
-        if code == ErrorCode::Unauthenticated {
+        if status == StatusCode::UNAUTHORIZED {
             response
                 .headers_mut()
                 .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
@@ -111,7 +91,7 @@ impl IntoResponse for ApiError {
 }
 
 pub async fn not_found() -> ApiError {
-    ApiError::NotFound
+    ApiError::Core(CoreError::NotFound)
 }
 
 #[cfg(test)]
@@ -124,8 +104,15 @@ mod tests {
             CoreError::Unavailable("db.internal refused".into()),
             CoreError::Internal("db.internal refused".into()),
         ] {
-            let message = ApiError::from(error).to_string();
-            assert!(!message.contains("db.internal"), "{message}");
+            let body = ApiErrorResponse::from(&ApiError::from(error));
+            assert!(!body.message.contains("db.internal"), "{body:?}");
         }
+    }
+
+    #[test]
+    fn a_hidden_resource_answers_exactly_like_a_missing_one() {
+        let [hidden, missing] = [CoreError::Hidden, CoreError::NotFound]
+            .map(|error| ApiErrorResponse::from(&ApiError::from(error)));
+        assert_eq!(format!("{hidden:?}"), format!("{missing:?}"));
     }
 }

@@ -1,31 +1,27 @@
+mod import;
+mod maintenance;
+mod serve;
+
 use anyhow::Context;
-use calada_api::router;
-use calada_args::{AuthArgs, DatabaseArgs, LogArgs, ServerArgs};
-use calada_auth::{FerrisKeyVerifier, KeyRefresh};
-use calada_core::{
-    CaladaUseCase,
-    domain::person::{InfraTeam, PersonId},
-    infrastructure::postgres,
-};
-use calada_handlers::AppState;
-use clap::Parser;
-use tokio::{
-    net::TcpListener,
-    signal::unix::{SignalKind, signal},
-};
+use calada_args::LogArgs;
+use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
 #[command(name = "calada-api", version)]
 struct Args {
-    #[command(flatten)]
-    server: ServerArgs,
-    #[command(flatten)]
-    database: DatabaseArgs,
-    #[command(flatten)]
-    auth: AuthArgs,
+    #[command(subcommand)]
+    command: Command,
     #[command(flatten)]
     log: LogArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Answer the requests of the console and the CLI
+    Serve(serve::ServeArgs),
+    /// Read organizations, teams, members and quotas from a YAML file
+    Import(import::ImportArgs),
 }
 
 #[tokio::main]
@@ -33,44 +29,10 @@ async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
     let args = Args::parse();
     init_logs(&args.log)?;
-
-    let pool = postgres::connect(&args.database.url, args.database.max_connections)
-        .await
-        .context("connecting to postgres")?;
-    let state = AppState {
-        usecase: CaladaUseCase::new(pool, infra_team(args.auth.infra_team)?),
-        verifier: FerrisKeyVerifier::new(
-            &args.auth.issuer,
-            &args.auth.audience,
-            KeyRefresh::default(),
-        )?,
-    };
-    let app = router::router(state, &args.server.allowed_origins)?;
-
-    let mut terminate = signal(SignalKind::terminate()).context("listening for SIGTERM")?;
-    let address = format!("{}:{}", args.server.host, args.server.port);
-    let listener = TcpListener::bind(&address)
-        .await
-        .with_context(|| format!("binding {address}"))?;
-    tracing::info!(%address, "api listening");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = terminate.recv() => {}
-            }
-        })
-        .await?;
-    Ok(())
-}
-
-fn infra_team(subjects: Vec<String>) -> anyhow::Result<InfraTeam> {
-    subjects
-        .into_iter()
-        .map(|subject| subject.trim().to_owned())
-        .filter(|subject| !subject.is_empty())
-        .map(|subject| PersonId::try_from(subject).context("INFRA_TEAM is invalid"))
-        .collect()
+    match args.command {
+        Command::Serve(args) => serve::run(args).await,
+        Command::Import(args) => import::run(args).await,
+    }
 }
 
 fn init_logs(args: &LogArgs) -> anyhow::Result<()> {

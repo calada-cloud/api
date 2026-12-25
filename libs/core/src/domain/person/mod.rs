@@ -1,3 +1,5 @@
+pub mod ports;
+
 use std::{collections::HashSet, fmt};
 
 use thiserror::Error;

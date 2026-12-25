@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT c.id, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "actor_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "team_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "team_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "organization_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "organization_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "project_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "project_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "changes",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "efc0ebbd033853c535594bf7a5661009ba09feb13ef32bbda66d6f595bfe9283"
+}

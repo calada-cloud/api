@@ -1,5 +1,7 @@
 use calada_handlers::{ApiErrorResponse, health};
+use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
+use calada_handlers_projects::{self as projects, create_project, list_projects};
 use utoipa::{
     Modify, OpenApi,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -8,12 +10,21 @@ use utoipa::{
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Calada API"),
-    paths(health::live, health::ready, get_session::handler),
+    paths(
+        health::live,
+        health::ready,
+        get_session::handler,
+        list_catalog::handler,
+        list_projects::handler,
+        create_project::handler,
+    ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),
     tags(
         (name = health::TAG, description = "Whether the API can serve requests"),
         (name = identity::TAG, description = "The person who is signed in"),
+        (name = catalog::TAG, description = "What can be created"),
+        (name = projects::TAG, description = "A project belongs to one team and contains services"),
     )
 )]
 pub struct ApiDoc;

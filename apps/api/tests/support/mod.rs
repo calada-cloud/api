@@ -1,0 +1,145 @@
+#![allow(dead_code)]
+
+pub mod contract;
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header::AUTHORIZATION},
+};
+use calada_api::router::router;
+use calada_auth::{
+    FerrisKeyVerifier, KeyRefresh,
+    testing::{AUDIENCE, FakeIssuer},
+};
+use calada_core::{
+    CaladaUseCase, ImportUseCase,
+    domain::{
+        directory::{Directory, file::DirectoryFile},
+        person::{InfraTeam, PersonId},
+    },
+    testing::{FakeCluster, with_database},
+};
+use calada_handlers::AppState;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+pub struct Platform {
+    pub pool: PgPool,
+    pub cluster: FakeCluster,
+    pub usecase: CaladaUseCase,
+    issuer: FakeIssuer,
+    app: Router,
+}
+
+/// Karim owns the team Produit web, Léa develops in it and Paul only looks. Samira owns Données.
+/// Marc is in the infra team.
+pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
+    with_database(async |pool| {
+        import(&pool, teams()).await;
+        let cluster = FakeCluster::default();
+        let marc = PersonId::try_from("marc".to_owned()).unwrap();
+        let infra = InfraTeam::from_iter([marc]);
+        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra);
+        let issuer = FakeIssuer::start().await;
+        let state = AppState {
+            usecase: usecase.clone(),
+            verifier: FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, KeyRefresh::default())
+                .unwrap(),
+        };
+        let app = router(state, &[]).unwrap();
+        test(Platform {
+            pool,
+            cluster,
+            usecase,
+            issuer,
+            app,
+        })
+        .await;
+    })
+    .await;
+}
+
+pub fn teams() -> Value {
+    json!([{"id": "exemple", "name": "Exemple", "teams": [
+        {
+            "id": "produit-web", "name": "Produit web",
+            "members": [
+                {"id": "karim", "name": "Karim Haddad", "role": "owner"},
+                {"id": "lea", "name": "Léa Martin", "role": "developer"},
+                {"id": "paul", "name": "Paul Girard", "role": "viewer"},
+            ],
+            "quota": {"cpu": "16", "memory": "32Gi", "storage": "500Gi"},
+            "maximum": {"database": {"memory": "16Gi"}},
+        },
+        {
+            "id": "donnees", "name": "Données",
+            "members": [{"id": "samira", "name": "Samira Benali", "role": "owner"}],
+            "quota": {"cpu": "8", "memory": "64Gi", "storage": "1Ti"},
+        },
+    ]}])
+}
+
+pub async fn import(pool: &PgPool, organizations: Value) {
+    let file = json!({ "organizations": organizations });
+    let file: DirectoryFile = serde_json::from_value(file).unwrap();
+    let directory = Directory::try_from(file).unwrap();
+    let usecase = ImportUseCase::new(pool.clone());
+    usecase.import(&directory).await.unwrap();
+}
+
+impl Platform {
+    pub async fn get(&self, who: &str, path: &str) -> (StatusCode, Value) {
+        self.send(who, Method::GET, path, None).await
+    }
+
+    pub async fn post(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(who, Method::POST, path, Some(body)).await
+    }
+
+    pub async fn send(
+        &self,
+        who: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let token = self.issuer.token(who);
+        let body = body.map(|body| body.to_string()).unwrap_or_default();
+        let request = Request::builder()
+            .method(method.clone())
+            .uri(format!("/api/v1{path}"))
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from(body))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = serde_json::from_slice(&body).unwrap();
+        contract::check(&method, path, status, &body);
+        (status, body)
+    }
+
+    pub async fn text(&self, sql: &'static str) -> String {
+        sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
+    }
+
+    pub async fn pending(&self) -> i64 {
+        let sql = "SELECT count(*) FROM provisioning.pending_creations";
+        sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
+    }
+
+    pub async fn two_minutes_pass(&self) {
+        let sql = "UPDATE provisioning.pending_creations SET created_at = created_at - INTERVAL '3 minutes'";
+        sqlx::query(sql).execute(&self.pool).await.unwrap();
+    }
+
+    pub async fn audit(&self) -> Vec<Value> {
+        let sql =
+            "SELECT jsonb_build_object('actor', actor_id, 'action', action, 'outcome', outcome,
+                       'team', team_id, 'project', project_id, 'changes', changes, 'error', error)
+                   FROM audit.entries ORDER BY at, id";
+        sqlx::query_scalar(sql).fetch_all(&self.pool).await.unwrap()
+    }
+}

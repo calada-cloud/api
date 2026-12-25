@@ -62,6 +62,14 @@ pub struct AuthArgs {
 }
 
 #[derive(Debug, Clone, Args)]
+pub struct KubernetesArgs {
+    /// The kubeconfig context to use outside of the cluster. Without it, the API uses the service
+    /// account of its pod, and never the current context.
+    #[arg(long = "kube-context", env = "KUBE_CONTEXT", value_parser = NonEmptyStringValueParser::new())]
+    pub context: Option<String>,
+}
+
+#[derive(Debug, Clone, Args)]
 pub struct LogArgs {
     #[arg(long = "log-filter", env = "LOG_FILTER", default_value = "info")]
     pub filter: String,

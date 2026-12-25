@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO provisioning.pending_creations\n                (id, action, team_id, project_id, project_name, actor_id, actor_name, changes)\n            VALUES ($1, 'project.create', $2, $3, $4, $5, $6, $7)\n            ON CONFLICT (project_id, service_name) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "150bc875355b89e5b9e6baf66d9500e4c54f2cbb97776654c4c8372d178647e6"
+}

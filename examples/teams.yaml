@@ -1,0 +1,23 @@
+# calada-api import examples/teams.yaml
+#
+# An import adds and updates. It never removes a team, a member or a maximum that is not in the file.
+# `id` of a member is the `sub` of their FerrisKey account.
+organizations:
+  - id: exemple
+    name: Exemple
+    teams:
+      - id: produit-web
+        name: Produit web
+        members:
+          - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
+          - {id: 00000000-0000-0000-0000-000000000002, name: Léa Martin, role: developer}
+          - {id: 00000000-0000-0000-0000-000000000003, name: Paul Girard, role: viewer}
+        quota: {cpu: '16', memory: 32Gi, storage: 500Gi}
+        # The most one database can use, all copies included. Optional: one of cpu, memory, storage.
+        maximum:
+          database: {memory: 16Gi}
+      - id: donnees
+        name: Données
+        members:
+          - {id: 00000000-0000-0000-0000-000000000004, name: Samira Benali, role: owner}
+        quota: {cpu: '8', memory: 64Gi, storage: 1Ti}

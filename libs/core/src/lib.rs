@@ -4,4 +4,4 @@ pub mod infrastructure;
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use application::CaladaUseCase;
+pub use application::{CaladaUseCase, ImportUseCase};

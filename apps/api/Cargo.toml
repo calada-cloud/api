@@ -13,10 +13,13 @@ calada-args.workspace = true
 calada-auth.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
+calada-handlers-catalog.workspace = true
 calada-handlers-identity.workspace = true
+calada-handlers-projects.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
-tokio.workspace = true
+serde_yaml_ng.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -26,6 +29,8 @@ utoipa-scalar.workspace = true
 [dev-dependencies]
 calada-auth = { workspace = true, features = ["testing"] }
 calada-core = { workspace = true, features = ["testing"] }
+futures.workspace = true
+jsonschema.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tower.workspace = true

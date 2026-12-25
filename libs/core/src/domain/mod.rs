@@ -1,1 +1,9 @@
+pub mod audit;
+pub mod catalog;
+pub mod creation;
+pub mod directory;
+pub mod identifier;
 pub mod person;
+pub mod project;
+pub mod resources;
+pub mod team;

@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
+mod support;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode, header::AUTHORIZATION},
+    http::{Method, Request, StatusCode, header::AUTHORIZATION},
 };
 use calada_api::router::router;
 use calada_auth::{
@@ -13,18 +15,23 @@ use calada_auth::{
 use calada_core::{
     CaladaUseCase,
     domain::person::{InfraTeam, PersonId},
-    testing::with_database,
+    testing::{FakeCluster, with_database},
 };
 use calada_handlers::AppState;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use support::contract;
 use tower::ServiceExt;
 
 fn api(pool: &PgPool, issuer: &FakeIssuer) -> Router {
     let marc = PersonId::try_from("marc".to_owned()).unwrap();
     let verifier = FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, KeyRefresh::default());
     let state = AppState {
-        usecase: CaladaUseCase::new(pool.clone(), InfraTeam::from_iter([marc])),
+        usecase: CaladaUseCase::new(
+            pool.clone(),
+            FakeCluster::default().platform(),
+            InfraTeam::from_iter([marc]),
+        ),
         verifier: verifier.unwrap(),
     };
     router(state, &[]).unwrap()
@@ -38,7 +45,9 @@ async fn session(api: &Router, token: &str) -> (StatusCode, Value) {
     let response = api.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, serde_json::from_slice(&body).unwrap())
+    let body = serde_json::from_slice(&body).unwrap();
+    contract::check(&Method::GET, "/session", status, &body);
+    (status, body)
 }
 
 async fn people(pool: &PgPool) -> Vec<(String, String)> {
@@ -97,4 +106,11 @@ async fn nobody_signs_in_without_a_database() {
         assert_eq!(body["code"], "unavailable");
     })
     .await;
+}
+
+#[test]
+#[should_panic(expected = "is a required property")]
+fn an_answer_that_leaves_the_contract_is_noticed() {
+    let body = json!({"person": {"id": "lea", "name": "Léa Martin"}});
+    contract::check(&Method::GET, "/session", StatusCode::OK, &body);
 }

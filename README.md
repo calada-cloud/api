@@ -4,19 +4,23 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: sign-in only.** Of the contract, the API answers `GET /session`. Projects and services come next.
+> **Status: projects only.** Of the contract, the API answers `GET /session`, `GET /catalog`, `GET /projects` and `POST /projects`. Services come next.
 
 ## Run
 
-You need Docker, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli).
+You need Docker, k3d, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli).
 
 ```sh
 cp .env.example .env
 docker compose up -d --wait
+k3d cluster create calada --kubeconfig-switch-context=false
 sqlx migrate run
 scripts/bootstrap-ferriskey.sh
-cargo run -p calada-api
+cargo run -p calada-api -- import my-teams.yaml
+cargo run -p calada-api -- serve
 ```
+
+`my-teams.yaml` is a copy of [`examples/teams.yaml`](examples/teams.yaml) with the `sub` that the script printed.
 
 The API listens on http://localhost:4200, and its documentation is on http://localhost:4200/docs. The script creates the `calada` realm in the local FerrisKey with sample accounts, and prints the `sub` of each one. Put one of them in `INFRA_TEAM` to give it the rights of the infra team.
 
@@ -33,15 +37,30 @@ curl -H "Authorization: Bearer $token" http://localhost:4200/api/v1/session
 
 The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/bootstrap-ferriskey.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address.
 
+## Teams
+
+Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role.
+
+`contract/calada.yaml` is a copy of the contract. The tests compare every answer of the API with it.
+
+## Projects
+
+A project is a namespace with the label `calada.cloud/project`, whose value is the `uid` of the project in the database. A namespace that exists without this value is never used: its name is taken.
+
+A creation is first written to `provisioning.pending_creations`, then sent to Kubernetes, then settled with its audit entry. If the answer of Kubernetes is lost or the API crashes, the creation is settled two minutes later. Until then its name is taken.
+
+Outside of a cluster, `KUBE_CONTEXT` is required: the API never uses the current context of kubectl.
+
 ## Layout
 
 | Path | Content |
 |---|---|
-| `apps/api` | The binary: configuration, router, OpenAPI document |
+| `apps/api` | The binary (`serve` and `import`), router, OpenAPI document |
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-identity` | `GET /session` |
+| `libs/handlers-identity`, `-catalog`, `-projects` | One file per operation of the contract |
+| `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
 | `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit` |
@@ -49,6 +68,8 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 Services are not stored in the database: Kubernetes is the source of truth.
 
 ## Check
+
+After changing a query, run `cargo sqlx prepare --workspace`.
 
 ```sh
 cargo fmt --all -- --check

@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT t.id, t.name, o.id AS organization_id, o.name AS organization_name, m.role AS \"role?\"\n            FROM directory.teams t\n            JOIN directory.organizations o ON o.id = t.organization_id\n            LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $2\n            WHERE t.id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "organization_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "organization_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "role?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "de9eb654f5eb63cf006ad09aaecee43d68366e32741295ab02467a010bb0856d"
+}
