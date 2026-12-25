@@ -1,0 +1,79 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_TOOLCHAIN: "1.97.1"
+  SQLX_CLI_VERSION: "0.8.6"
+
+jobs:
+  rust:
+    name: rust (${{ matrix.check }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [fmt, clippy, test]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: matrix.check != 'fmt'
+        with:
+          key: ${{ matrix.check }}
+      - if: matrix.check == 'fmt'
+        run: cargo fmt --all -- --check
+      - if: matrix.check == 'clippy'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: matrix.check == 'test'
+        run: cargo test --workspace --locked --lib --bins
+
+  integration:
+    name: rust (integration)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18.2
+        env:
+          POSTGRES_USER: calada
+          POSTGRES_PASSWORD: calada
+          POSTGRES_DB: calada
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U calada -d calada"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://calada:calada@localhost:5432/calada
+      REQUIRE_DATABASE_URL: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: integration
+      - name: Install sqlx-cli
+        run: cargo install sqlx-cli --version ${{ env.SQLX_CLI_VERSION }} --no-default-features --features rustls,postgres --locked
+      - name: Run migrations up, down, up
+        run: |
+          sqlx migrate run
+          sqlx migrate revert --target-version 0
+          sqlx migrate run
+      - name: Integration tests
+        run: cargo test --workspace --locked --test '*'
