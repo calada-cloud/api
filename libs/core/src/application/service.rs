@@ -182,7 +182,7 @@ impl CaladaUseCase {
         .await
     }
 
-    async fn visible_project(
+    pub(super) async fn visible_project(
         &self,
         caller: &Caller,
         project: &Identifier,
