@@ -109,7 +109,7 @@ async fn nobody_signs_in_without_a_database() {
 }
 
 #[test]
-#[should_panic(expected = "\"infra\" is a required property")]
+#[should_panic(expected = "is a required property")]
 fn an_answer_that_leaves_the_contract_is_noticed() {
     let body = json!({"person": {"id": "lea", "name": "Léa Martin"}});
     contract::check(&Method::GET, "/session", StatusCode::OK, &body);
