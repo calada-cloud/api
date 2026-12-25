@@ -1,9 +1,12 @@
-mod openapi;
-mod router;
-
 use anyhow::Context;
-use calada_args::{DatabaseArgs, LogArgs, ServerArgs};
-use calada_core::{CaladaUseCase, infrastructure::postgres};
+use calada_api::router;
+use calada_args::{AuthArgs, DatabaseArgs, LogArgs, ServerArgs};
+use calada_auth::{FerrisKeyVerifier, KeyRefresh};
+use calada_core::{
+    CaladaUseCase,
+    domain::person::{InfraTeam, PersonId},
+    infrastructure::postgres,
+};
 use calada_handlers::AppState;
 use clap::Parser;
 use tokio::{
@@ -20,6 +23,8 @@ struct Args {
     #[command(flatten)]
     database: DatabaseArgs,
     #[command(flatten)]
+    auth: AuthArgs,
+    #[command(flatten)]
     log: LogArgs,
 }
 
@@ -33,7 +38,12 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("connecting to postgres")?;
     let state = AppState {
-        usecase: CaladaUseCase::new(pool),
+        usecase: CaladaUseCase::new(pool, infra_team(args.auth.infra_team)?),
+        verifier: FerrisKeyVerifier::new(
+            &args.auth.issuer,
+            &args.auth.audience,
+            KeyRefresh::default(),
+        )?,
     };
     let app = router::router(state, &args.server.allowed_origins)?;
 
@@ -52,6 +62,15 @@ async fn main() -> anyhow::Result<()> {
         })
         .await?;
     Ok(())
+}
+
+fn infra_team(subjects: Vec<String>) -> anyhow::Result<InfraTeam> {
+    subjects
+        .into_iter()
+        .map(|subject| subject.trim().to_owned())
+        .filter(|subject| !subject.is_empty())
+        .map(|subject| PersonId::try_from(subject).context("INFRA_TEAM is invalid"))
+        .collect()
 }
 
 fn init_logs(args: &LogArgs) -> anyhow::Result<()> {

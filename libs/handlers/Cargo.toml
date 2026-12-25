@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+calada-auth.workspace = true
 calada-common.workspace = true
 calada-core.workspace = true
 serde.workspace = true
