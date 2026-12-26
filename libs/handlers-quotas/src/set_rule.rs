@@ -96,8 +96,8 @@ impl TryFrom<SetRuleRequest> for RuleChange {
         (status = 200, description = "The new rule. The services that exist stay as they are", body = RuleResponse),
         (status = 400, description = "A field is missing, unknown or malformed", body = ApiErrorResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
-        (status = 403, description = "Only the infra team changes rules", body = ApiErrorResponse),
-        (status = 404, description = "The team does not exist, or the caller is not in it", body = ApiErrorResponse),
+        (status = 403, description = "Only the owners of the organization and the infra team change rules", body = ApiErrorResponse),
+        (status = 404, description = "The team does not exist, or the caller is not in its organization", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]

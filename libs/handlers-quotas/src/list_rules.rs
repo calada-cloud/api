@@ -22,7 +22,7 @@ pub struct RulesPath {
     responses(
         (status = 200, description = "One rule for each kind of service", body = Items<RuleResponse>),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
-        (status = 404, description = "The team does not exist, or the caller is not in it", body = ApiErrorResponse),
+        (status = 404, description = "The team does not exist, or the caller neither is in it nor owns its organization", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]

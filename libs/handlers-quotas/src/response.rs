@@ -1,5 +1,5 @@
 use calada_core::domain::{
-    quota::{Rule, TeamQuota},
+    quota::{OrganizationQuota, Rule, TeamQuota},
     resources::ResourceKind,
 };
 use calada_handlers::resources::ResourcesResponse;
@@ -50,6 +50,59 @@ pub enum MaximumResponse {
     Cpu(String),
     Memory(String),
     Storage(String),
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = OrganizationQuota)]
+pub struct OrganizationQuotaResponse {
+    organization: QuotaOrganizationResponse,
+    limit: ResourcesResponse,
+    given: ResourcesResponse,
+    teams: Vec<TeamShareResponse>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = OrganizationRef)]
+pub struct QuotaOrganizationResponse {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TeamShare)]
+pub struct TeamShareResponse {
+    team: QuotaTeamResponse,
+    limit: ResourcesResponse,
+    used: ResourcesResponse,
+    services: usize,
+}
+
+impl From<OrganizationQuota> for OrganizationQuotaResponse {
+    fn from(quota: OrganizationQuota) -> Self {
+        Self {
+            given: quota.given().into(),
+            limit: quota.limit.into(),
+            organization: QuotaOrganizationResponse {
+                id: quota.organization.id.to_string(),
+                name: quota.organization.name,
+            },
+            teams: quota.teams.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<TeamQuota> for TeamShareResponse {
+    fn from(quota: TeamQuota) -> Self {
+        Self {
+            used: quota.usage.total().into(),
+            services: quota.usage.existing(),
+            limit: quota.limit.into(),
+            team: QuotaTeamResponse {
+                id: quota.team.id.to_string(),
+                name: quota.team.name,
+            },
+        }
+    }
 }
 
 impl From<TeamQuota> for QuotaResponse {

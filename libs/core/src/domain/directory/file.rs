@@ -7,7 +7,7 @@ use super::{Directory, DirectoryOrganization, DirectoryTeam};
 use crate::domain::{
     identifier::{DisplayName, Identifier},
     person::{Person, PersonId},
-    resources::{ResourceKind, Resources},
+    resources::{RESOURCE_KINDS, ResourceKind, Resources},
     team::{Organization, Role, Team},
 };
 
@@ -24,6 +24,7 @@ struct OrganizationEntry {
     name: String,
     #[serde(default)]
     members: Vec<MemberEntry>,
+    quota: Option<QuotaEntry>,
     teams: Vec<TeamEntry>,
 }
 
@@ -99,24 +100,55 @@ impl TryFrom<DirectoryFile> for Directory {
             if !seen.insert(organization.id.clone()) {
                 return at(&place, Err("it appears twice"));
             }
-            organizations.push(DirectoryOrganization {
-                organization: organization.clone(),
-                members: members_of(&place, entry.members)?,
-            });
+            let members = members_of(&place, entry.members)?;
+            let quota = entry.quota.map(|quota| resources(&place, &quota));
+            let quota = quota.transpose()?;
+            let mut given = Resources::default();
             for team in entry.teams {
                 let place = format!("team {:?}", team.id);
                 let team = directory_team(&place, &organization, team)?;
                 if !known.insert(team.team.id.clone()) {
                     return at(&place, Err("it appears twice"));
                 }
+                given = given.plus(team.quota);
                 teams.push(team);
             }
+            if let Some(quota) = quota {
+                check_shared(&place, quota, given)?;
+            }
+            organizations.push(DirectoryOrganization {
+                organization,
+                members,
+                quota,
+            });
         }
         Ok(Self {
             organizations,
             teams,
         })
     }
+}
+
+fn check_shared(place: &str, quota: Resources, given: Resources) -> Result<(), InvalidDirectory> {
+    let missing = given.minus(quota);
+    let mut kinds = RESOURCE_KINDS.into_iter();
+    let Some(kind) = kinds.find(|kind| missing.get(*kind) > 0) else {
+        return Ok(());
+    };
+    let (amount, name) = (kind.format(given.get(kind)), kind.as_str());
+    let problem = format!("its teams receive {amount} of {name}, more than its quota");
+    at(place, Err(problem))
+}
+
+fn resources(place: &str, quota: &QuotaEntry) -> Result<Resources, InvalidDirectory> {
+    let amount = |kind: ResourceKind, quantity: &str| {
+        at(&format!("{place}, {}", kind.as_str()), kind.parse(quantity))
+    };
+    Ok(Resources {
+        cpu_millicores: amount(ResourceKind::Cpu, &quota.cpu)?,
+        memory_mib: amount(ResourceKind::Memory, &quota.memory)?,
+        storage_mib: amount(ResourceKind::Storage, &quota.storage)?,
+    })
 }
 
 fn members_of<R>(
@@ -180,11 +212,7 @@ fn directory_team(
             organization: organization.clone(),
         },
         members,
-        quota: Resources {
-            cpu_millicores: amount(ResourceKind::Cpu, &entry.quota.cpu)?,
-            memory_mib: amount(ResourceKind::Memory, &entry.quota.memory)?,
-            storage_mib: amount(ResourceKind::Storage, &entry.quota.storage)?,
-        },
+        quota: resources(place, &entry.quota)?,
         database_maximum: maximum,
     })
 }
@@ -324,6 +352,27 @@ mod tests {
         assert_eq!(
             error,
             "organization \"exemple\", member \"lea\": the person appears twice"
+        );
+    }
+
+    #[test]
+    fn the_quota_of_an_organization_covers_what_its_teams_receive() {
+        let file = |cpu: &str| {
+            read(json!([{
+                "id": "exemple", "name": "Exemple",
+                "quota": {"cpu": cpu, "memory": "1Gi", "storage": "1Gi"},
+                "teams": [{
+                    "id": "a", "name": "A",
+                    "members": [{"id": "lea", "name": "Léa", "role": "owner"}],
+                    "quota": {"cpu": "2", "memory": "1Gi", "storage": "1Gi"},
+                }],
+            }]))
+        };
+        let quota = file("2").unwrap().organizations[0].quota;
+        assert_eq!(quota.map(|quota| quota.cpu_millicores), Some(2000));
+        assert_eq!(
+            file("1").unwrap_err(),
+            "organization \"exemple\": its teams receive 2 of cpu, more than its quota"
         );
     }
 

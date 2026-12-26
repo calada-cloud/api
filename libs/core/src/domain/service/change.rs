@@ -266,7 +266,8 @@ where
             actor: &attempt.caller.person,
             action: attempt.action,
             outcome: AuditOutcome::of(&result),
-            team: &project.team,
+            organization: &project.team.organization,
+            team: Some(&project.team),
             project: Some(&ProjectRef {
                 id: project.id.clone(),
                 name: project.name.clone(),

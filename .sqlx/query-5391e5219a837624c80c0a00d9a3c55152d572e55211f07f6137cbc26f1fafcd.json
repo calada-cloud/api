@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE quotas.organization_limits AS o\n            SET cpu_millicores = COALESCE($2, GREATEST(o.cpu_millicores, given.cpu_millicores)),\n                memory_mib = COALESCE($3, GREATEST(o.memory_mib, given.memory_mib)),\n                storage_mib = COALESCE($4, GREATEST(o.storage_mib, given.storage_mib))\n            FROM (\n                SELECT COALESCE(SUM(l.cpu_millicores), 0)::bigint AS cpu_millicores,\n                       COALESCE(SUM(l.memory_mib), 0)::bigint AS memory_mib,\n                       COALESCE(SUM(l.storage_mib), 0)::bigint AS storage_mib\n                FROM quotas.limits l\n                JOIN directory.teams t ON t.id = l.team_id\n                WHERE t.organization_id = $1\n            ) AS given\n            WHERE o.organization_id = $1\n            RETURNING (o.cpu_millicores >= given.cpu_millicores\n                AND o.memory_mib >= given.memory_mib\n                AND o.storage_mib >= given.storage_mib) AS \"fits!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fits!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5391e5219a837624c80c0a00d9a3c55152d572e55211f07f6137cbc26f1fafcd"
+}

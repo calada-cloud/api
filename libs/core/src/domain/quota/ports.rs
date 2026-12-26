@@ -10,8 +10,36 @@ pub trait QuotaRepository: Send {
         team: &Identifier,
     ) -> impl Future<Output = Result<TeamLimits, CoreError>> + Send;
 
-    /// The sum of the limits of every team. No limit changes until the end of the transaction.
-    fn lock_every_limit(&mut self) -> impl Future<Output = Result<Resources, CoreError>> + Send;
+    /// No limit of a team changes until the end of the transaction.
+    fn lock_every_limit(&mut self) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    /// The other changes in the organization wait until the end of the transaction.
+    fn lock_organization(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<Resources, CoreError>> + Send;
+
+    /// The sum of the limits of every organization. None changes until the end of the transaction.
+    fn lock_every_organization_limit(
+        &mut self,
+    ) -> impl Future<Output = Result<Resources, CoreError>> + Send;
+
+    /// The sum of the limits of the teams of the organization.
+    fn given(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<Resources, CoreError>> + Send;
+
+    fn organization_limit(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<Resources, CoreError>> + Send;
+
+    fn set_organization_limit(
+        &mut self,
+        organization: &Identifier,
+        limit: Resources,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn limit(
         &mut self,

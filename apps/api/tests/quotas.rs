@@ -19,7 +19,7 @@ fn limit(cpu: &str, memory: &str, storage: &str) -> Value {
 }
 
 /// Karim's team, with 16 cores, 32Gi and 500Gi, uses 4 cores, 16Gi and 100Gi in 2 copies.
-/// The platform has 32 cores, 128Gi and 2Ti, of which the other team has 8 cores, 64Gi and 1Ti.
+/// The organization has 32 cores, 128Gi and 2Ti, of which the other team has 8 cores, 64Gi and 1Ti.
 async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
         platform
@@ -132,7 +132,7 @@ async fn a_limit_stays_between_the_usage_and_the_capacity() {
         );
         assert_eq!(
             body["message"],
-            "The platform lacks 1 of cpu and 1Gi of memory."
+            "The organization Exemple lacks 1 of cpu and 1Gi of memory."
         );
         assert_eq!(
             body["details"]["capacity"],
@@ -189,9 +189,10 @@ async fn a_resource_that_stays_the_same_is_never_refused() {
             .await;
         assert_eq!(status, StatusCode::OK);
 
-        platform
-            .cluster
-            .set_node("lame-1", false, "32", "128Gi", "2Ti");
+        sqlx::query("UPDATE quotas.organization_limits SET cpu_millicores = 1000")
+            .execute(&platform.pool)
+            .await
+            .unwrap();
         let (status, _) = platform
             .put("marc", QUOTA, limit("17", "1Gi", "500Gi"))
             .await;
@@ -220,11 +221,11 @@ async fn two_teams_are_not_given_the_same_memory() {
 }
 
 #[tokio::test]
-async fn only_the_infra_team_changes_quotas_and_rules() {
+async fn a_member_of_a_team_changes_neither_quotas_nor_rules() {
     with_a_database(async |platform| {
         for (who, expected) in [
             ("karim", StatusCode::FORBIDDEN),
-            ("samira", StatusCode::NOT_FOUND),
+            ("tom", StatusCode::NOT_FOUND),
         ] {
             assert_eq!(
                 platform.put(who, QUOTA, limit("1", "1Gi", "1Gi")).await.0,

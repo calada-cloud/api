@@ -26,6 +26,18 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
+        sqlx::query!(
+            r#"
+            INSERT INTO quotas.organization_limits
+                (organization_id, cpu_millicores, memory_mib, storage_mib)
+            VALUES ($1, 0, 0, 0)
+            ON CONFLICT (organization_id) DO UPDATE SET organization_id = excluded.organization_id
+            "#,
+            organization,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
 
         let (mut ids, mut names, mut roles) = (Vec::new(), Vec::new(), Vec::new());
         for (person, role) in &entry.members {
@@ -58,6 +70,46 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .await
         .map_err(map_sqlx_error)?;
         Ok(())
+    }
+
+    async fn save_organization_limit(
+        &mut self,
+        entry: &DirectoryOrganization,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        let fits = sqlx::query_scalar!(
+            r#"
+            UPDATE quotas.organization_limits AS o
+            SET cpu_millicores = COALESCE($2, GREATEST(o.cpu_millicores, given.cpu_millicores)),
+                memory_mib = COALESCE($3, GREATEST(o.memory_mib, given.memory_mib)),
+                storage_mib = COALESCE($4, GREATEST(o.storage_mib, given.storage_mib))
+            FROM (
+                SELECT COALESCE(SUM(l.cpu_millicores), 0)::bigint AS cpu_millicores,
+                       COALESCE(SUM(l.memory_mib), 0)::bigint AS memory_mib,
+                       COALESCE(SUM(l.storage_mib), 0)::bigint AS storage_mib
+                FROM quotas.limits l
+                JOIN directory.teams t ON t.id = l.team_id
+                WHERE t.organization_id = $1
+            ) AS given
+            WHERE o.organization_id = $1
+            RETURNING (o.cpu_millicores >= given.cpu_millicores
+                AND o.memory_mib >= given.memory_mib
+                AND o.storage_mib >= given.storage_mib) AS "fits!"
+            "#,
+            entry.organization.id.as_str(),
+            entry.quota.map(|quota| quota.cpu_millicores),
+            entry.quota.map(|quota| quota.memory_mib),
+            entry.quota.map(|quota| quota.storage_mib),
+        )
+        .fetch_one(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        if fits {
+            return Ok(());
+        }
+        let organization = &entry.organization.id;
+        let problem = format!("The quota of {organization} is under what its teams received.");
+        Err(CoreError::invalid("organizations", problem))
     }
 
     async fn save(&mut self, entry: &DirectoryTeam) -> Result<(), CoreError> {

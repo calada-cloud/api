@@ -9,7 +9,7 @@ pub use self::rule::{Rule, RuleChange, RuleMode};
 use self::usage::TeamUsage;
 use super::{
     resources::{RESOURCE_KINDS, ResourceKind, Resources},
-    team::Team,
+    team::{Organization, Team},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +75,26 @@ pub struct TeamQuota {
     pub usage: TeamUsage,
 }
 
-/// A limit that stays the same is accepted, even below what the team uses.
-fn check_usage(current: Resources, limit: Resources, used: Resources) -> Result<(), CoreError> {
+pub struct OrganizationQuota {
+    pub organization: Organization,
+    pub limit: Resources,
+    pub teams: Vec<TeamQuota>,
+}
+
+impl OrganizationQuota {
+    pub fn given(&self) -> Resources {
+        let limits = self.teams.iter().map(|quota| quota.limit);
+        limits.fold(Resources::default(), Resources::plus)
+    }
+}
+
+/// A limit that stays the same is accepted, even below what is used.
+fn check_usage(
+    current: Resources,
+    limit: Resources,
+    used: Resources,
+    already: &str,
+) -> Result<(), CoreError> {
     let is_below = |kind: &ResourceKind| {
         limit.get(*kind) != current.get(*kind) && limit.get(*kind) < used.get(*kind)
     };
@@ -87,19 +105,19 @@ fn check_usage(current: Resources, limit: Resources, used: Resources) -> Result<
     let amounts = below.map(|kind| format!("{} of {}", kind.format(used.get(kind)), kind.as_str()));
     let amounts = amounts.collect::<Vec<_>>().join(" and ");
     Err(CoreError::LimitBelowUsage {
-        message: format!("The team already uses {amounts}."),
+        message: format!("{already} {amounts}."),
         used: Box::new(total(used)),
     })
 }
 
-/// `available` is what the platform has not given to any team.
-fn check_growth(added: Resources, available: Resources) -> Result<(), CoreError> {
+/// `available` is what `holder` has not given yet.
+fn check_growth(added: Resources, available: Resources, holder: &str) -> Result<(), CoreError> {
     let missing = added.minus(available);
     if missing == Resources::default() {
         return Ok(());
     }
     Err(CoreError::CapacityExceeded {
-        message: format!("The platform lacks {}.", sentence(missing)),
+        message: format!("{holder} lacks {}.", sentence(missing)),
         shortage: Box::new(CapacityShortage {
             available: total(available),
             requested: total(added),
@@ -146,6 +164,8 @@ mod tests {
         memory_mib: 0,
         storage_mib: 0,
     };
+
+    const USES: &str = "The team already uses";
 
     fn team() -> Team {
         let id = Identifier::try_from("produit-web".to_owned()).unwrap();
@@ -268,20 +288,19 @@ mod tests {
             (resources(16, 18, 100), false),
             (resources(3, 16, 100), false),
         ] {
-            assert_eq!(check_usage(current, limit, used).is_ok(), fits, "{limit:?}");
+            let checked = check_usage(current, limit, used, USES);
+            assert_eq!(checked.is_ok(), fits, "{limit:?}");
         }
-        let error = check_usage(current, resources(3, 8, 100), used).unwrap_err();
+        let error = check_usage(current, resources(3, 8, 100), used, USES).unwrap_err();
         let message = "The team already uses 4 of cpu and 20Gi of memory.";
         assert_eq!(error.public_message(), message);
     }
 
     #[test]
     fn a_limit_grows_within_what_the_platform_has_left() {
-        assert_eq!(
-            check_growth(resources(0, 24, 0), resources(12, 24, 0)),
-            Ok(())
-        );
-        let error = check_growth(resources(0, 32, 0), resources(12, 24, 2048)).unwrap_err();
+        let check = |added, available| check_growth(added, available, "The platform");
+        assert_eq!(check(resources(0, 24, 0), resources(12, 24, 0)), Ok(()));
+        let error = check(resources(0, 32, 0), resources(12, 24, 2048)).unwrap_err();
         assert_eq!(error.public_message(), "The platform lacks 8Gi of memory.");
         let shortage = error.details().capacity.unwrap();
         assert_eq!(shortage.available, total(resources(12, 24, 2048)));

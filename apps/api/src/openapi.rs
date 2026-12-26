@@ -11,7 +11,8 @@ use calada_handlers_organizations::{
 use calada_handlers_platform::{self as platform, get_platform};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_quotas::{
-    self as quotas, get_quota, list_quotas, list_rules, set_quota, set_rule,
+    self as quotas, get_organization_quota, get_quota, list_organization_quotas, list_quotas,
+    list_rules, set_organization_quota, set_quota, set_rule,
 };
 use calada_handlers_services::{
     self as services, create_service, delete_service, get_service, grant_access, list_all_services,
@@ -49,6 +50,9 @@ use utoipa::{
         revoke_access::handler,
         list_deleted_services::handler,
         recover_service::handler,
+        list_organization_quotas::handler,
+        get_organization_quota::handler,
+        set_organization_quota::handler,
         list_quotas::handler,
         get_quota::handler,
         set_quota::handler,

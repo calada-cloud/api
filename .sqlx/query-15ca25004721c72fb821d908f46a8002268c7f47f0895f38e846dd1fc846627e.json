@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO quotas.organization_limits\n                (organization_id, cpu_millicores, memory_mib, storage_mib)\n            VALUES ($1, 0, 0, 0)\n            ON CONFLICT (organization_id) DO UPDATE SET organization_id = excluded.organization_id\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15ca25004721c72fb821d908f46a8002268c7f47f0895f38e846dd1fc846627e"
+}

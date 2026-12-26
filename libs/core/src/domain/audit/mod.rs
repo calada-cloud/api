@@ -7,8 +7,11 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{
-    creation::ProjectRef, identifier::Identifier, person::Person, service::access::Beneficiary,
-    team::Team,
+    creation::ProjectRef,
+    identifier::Identifier,
+    person::Person,
+    service::access::Beneficiary,
+    team::{Organization, Team},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +26,7 @@ pub enum AuditAction {
     AccessRevoke,
     QuotaUpdate,
     RuleUpdate,
+    OrganizationQuotaUpdate,
 }
 
 impl AuditAction {
@@ -38,6 +42,7 @@ impl AuditAction {
             Self::AccessRevoke => "access.revoke",
             Self::QuotaUpdate => "quota.update",
             Self::RuleUpdate => "rule.update",
+            Self::OrganizationQuotaUpdate => "organization_quota.update",
         }
     }
 }
@@ -99,7 +104,8 @@ pub struct AuditEntry<'a> {
     pub actor: &'a Person,
     pub action: AuditAction,
     pub outcome: AuditOutcome,
-    pub team: &'a Team,
+    pub organization: &'a Organization,
+    pub team: Option<&'a Team>,
     /// `None` when the change is about a team
     pub project: Option<&'a ProjectRef>,
     pub database: Option<&'a Identifier>,

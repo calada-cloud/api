@@ -94,11 +94,16 @@ pub fn may_create_projects(caller: &Caller, role: Option<Role>) -> Access {
     }
 }
 
-pub fn may_change_quotas(caller: &Caller, role: Option<Role>) -> Access {
-    match role {
+pub fn may_change_quotas(
+    caller: &Caller,
+    role: Option<Role>,
+    organization_role: Option<OrganizationRole>,
+) -> Access {
+    match (role, organization_role) {
         _ if caller.infra => Access::Granted,
-        Some(_) => Access::Forbidden,
-        None => Access::Hidden,
+        (_, Some(OrganizationRole::Owner)) => Access::Granted,
+        (Some(_), _) | (None, Some(OrganizationRole::Member)) => Access::Forbidden,
+        (None, None) => Access::Hidden,
     }
 }
 

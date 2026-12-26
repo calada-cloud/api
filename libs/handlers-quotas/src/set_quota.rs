@@ -16,8 +16,9 @@ use crate::{QuotaPath, identifier, response::QuotaResponse};
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = SetQuota)]
 pub struct SetQuotaRequest {
-    limit: LimitRequest,
+    pub(crate) limit: LimitRequest,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -64,9 +65,9 @@ impl TryFrom<LimitRequest> for Resources {
         (status = 200, description = "The new quota", body = QuotaResponse),
         (status = 400, description = "A field is missing, unknown or malformed", body = ApiErrorResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
-        (status = 403, description = "Only the infra team changes quotas", body = ApiErrorResponse),
-        (status = 404, description = "The team does not exist, or the caller is not in it", body = ApiErrorResponse),
-        (status = 409, description = "The team uses more, or the platform has not enough left", body = ApiErrorResponse),
+        (status = 403, description = "Only the owners of the organization and the infra team change quotas", body = ApiErrorResponse),
+        (status = 404, description = "The team does not exist, or the caller is not in its organization", body = ApiErrorResponse),
+        (status = 409, description = "The team uses more, or the organization has not enough left", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]
