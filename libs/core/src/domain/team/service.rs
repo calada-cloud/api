@@ -83,9 +83,6 @@ where
             .organization_role(&team.organization.id, &caller.person.id)
             .await?;
         let access = may_change_members(caller, role, organization_role);
-        if access == Access::Hidden {
-            return Ok(Err(CoreError::Hidden));
-        }
         let member = match self.people.find(person).await? {
             Some(member) => member,
             None if access == Access::Granted => return Ok(Err(CoreError::NotFound)),
