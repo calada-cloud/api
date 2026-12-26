@@ -273,7 +273,8 @@ async fn only_owners_change_the_members_of_a_team() {
         }
         assert_eq!(team_roles(&platform, "paul").await, ["produit-web:viewer"]);
         let entries = entries(&platform).await;
-        assert_eq!(entries.len(), 6);
+        assert_eq!(entries.len(), 8);
+        assert_eq!(entries[7]["actor"], "tom");
         assert!(entries.iter().all(|entry| entry["outcome"] == "refused"
             && entry["error"] == "forbidden"
             && entry["member"] == "paul"));
@@ -299,7 +300,12 @@ async fn only_owners_of_an_organization_change_its_members() {
             assert_eq!(status, expected, "{who}");
             assert_eq!(platform.delete(who, &path).await.0, expected, "{who}");
         }
-        assert_eq!(entries(&platform).await.len(), 4);
+        let refusals = entries(&platform).await;
+        assert_eq!(refusals.len(), 6);
+        assert!(refusals.iter().all(|entry| entry["outcome"] == "refused"
+            && entry["error"] == "forbidden"
+            && entry["member"] == "paul"));
+        assert_eq!(refusals[5]["actor"], "tom");
         assert_eq!(
             organization_role(&platform, "paul").await.as_deref(),
             Some("member")
@@ -315,7 +321,7 @@ async fn only_owners_of_an_organization_change_its_members() {
         );
         assert!(team_roles(&platform, "tom").await.is_empty());
         assert_eq!(
-            entries(&platform).await[5],
+            entries(&platform).await[7],
             entry(
                 "olivia",
                 "organization_member.set",

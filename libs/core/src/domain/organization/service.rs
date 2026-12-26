@@ -132,9 +132,6 @@ where
             return Ok(Err(CoreError::NotFound));
         };
         let access = may_change_members(caller, role, person);
-        if access == Access::Hidden {
-            return Ok(Err(CoreError::Hidden));
-        }
         let member = match self.people.find(person).await? {
             Some(member) => member,
             None if access == Access::Granted => return Ok(Err(CoreError::NotFound)),
