@@ -20,6 +20,7 @@ cargo run -p calada-api -- serve
 - it copies `.env.example` to `.env` when there is none, and starts PostgreSQL and FerrisKey with Docker Compose;
 - it creates the k3d cluster `calada`, without touching the current context, and installs CloudNativePG and the image of [granit](https://github.com/calada-cloud/granit) that `tests/e2e.sh` is tested with;
 - it migrates the database, creates the `calada` realm in the local FerrisKey with sample accounts, and puts the `sub` of Marc Lefort in `INFRA_TEAM` when it is empty;
+- it puts the local FerrisKey behind an `https` address inside the cluster, with a certificate that it creates there, and gives this address to granit: an access given in the console then becomes `confirmed`;
 - it writes `my-teams.yaml`, a copy of [`examples/teams.yaml`](examples/teams.yaml) with the `sub` of the sample accounts, and imports it.
 
 Then start the [console](https://github.com/calada-cloud/console) in its repository:
@@ -30,7 +31,9 @@ VITE_API_URL=http://localhost:4200 VITE_AUTH_ISSUER=http://localhost:4210/realms
 
 The sample accounts are `karim.haddad` (owner of a team and of the organization), `lea.martin` (developer), `paul.girard` (viewer), `samira.benali` (owner of another team) and `marc.lefort` (infra team), with the password `Calada-Sample-2026!`.
 
-To remove the cluster and the data: `k3d cluster delete calada` and `docker compose down --volumes`.
+The databases of the local cluster have no address outside of it, so the console shows no `psql` command. The cluster runs Kubernetes 1.36, because access by identity needs 1.35: the script stops on an older one, and says how to remove it.
+
+To remove the cluster and the data: `docker compose down --volumes`, then `k3d cluster delete calada`. In the other order, k3d leaves its Docker network behind, because FerrisKey is connected to it.
 
 The API listens on http://localhost:4200, and its documentation is on http://localhost:4200/docs. `scripts/bootstrap-ferriskey.sh` prints the `sub` of each sample account: put another one in `INFRA_TEAM` of `.env` to give it the rights of the infra team.
 
@@ -100,7 +103,7 @@ The API sums what the databases of a team ask for, copies included, and adds the
 
 A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. granit keeps its data during `retainDays`, as a `DeletedService` resource. Until the data is erased, the deleted database counts against the quota, keeps its name, and can be recovered.
 
-An access is one line of `spec.access` on the `Postgres` resource. It has no effect until the platform says so in `access.state`, and granit does not grant accesses yet.
+An access is one line of `spec.access` on the `Postgres` resource. It works once `access.state` is `confirmed`. For that, granit needs its [`identity` settings](https://github.com/calada-cloud/granit#access-by-identity), and the database has to run PostgreSQL 18: PostgreSQL 17 has no access by identity.
 
 ## Audit log
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # From an empty k3d cluster to a database that is online, created through the API.
-# Needs docker, k3d, kubectl, curl and jq, and a k3d cluster named calada-e2e, or $K3D_CLUSTER.
+# Needs docker, k3d, kubectl, curl, jq and openssl, and a k3d cluster named calada-e2e, or $K3D_CLUSTER.
 # Builds the images, unless $API_IMAGE and $GRANIT_IMAGE name images that Docker already has.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cnpg=1.31.0
-granit=a84870e90d88ecedbcff3d999b97c75bdae36006
+granit=b0bd179105fe2105d4c33b2c20f86bba97b69c2b
 k3d=${K3D_CLUSTER:-calada-e2e}
 KUBECONFIG=$(k3d kubeconfig write "$k3d")
 export KUBECONFIG
@@ -52,7 +52,8 @@ source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
 download cnpg.yaml "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$cnpg/cnpg-$cnpg.yaml" & cnpg_file=$!
 download postgres.yaml "$source/contract/postgres.yaml" & contract_file=$!
 download deleted-service.yaml "$source/contract/deleted-service.yaml" & deleted_file=$!
-download granit.yaml "$source/deploy/granit.yaml" & all $! $cnpg_file $contract_file $deleted_file
+download connect.py "$source/tests/connect.py" & connect_file=$!
+download granit.yaml "$source/deploy/granit.yaml" & all $! $connect_file $cnpg_file $contract_file $deleted_file
 
 image calada-api:dev "${API_IMAGE:-}" . & api=$!
 image granit:dev "${GRANIT_IMAGE:-}" "https://github.com/calada-cloud/granit.git#$granit" & all $! $api
@@ -76,14 +77,17 @@ FERRISKEY_URL=http://localhost:14210 scripts/bootstrap-ferriskey.sh >"$work/peop
 same "the realm is prepared twice with the same accounts" "$(<"$work/people")" "$(<"$work/people-again")"
 admin=$(curl -fsS http://localhost:14210/realms/master/protocol/openid-connect/token -d grant_type=password \
   -d client_id=admin-cli -d username=admin -d password=admin | jq -r .access_token)
-realm() { # realm <path> <jq filter on the list>
-  curl -fsS "http://localhost:14210/realms/calada/$1" -H "Authorization: Bearer $admin" \
-    | jq -r "(if type == \"array\" then . else .data end) | $2"
+realm() { # realm <path> <jq filter on the answer> [curl options]
+  curl -fsS "http://localhost:14210/realms/calada/$1" -H "Authorization: Bearer $admin" "${@:3}" \
+    | jq -r "(if type == \"object\" then .data // . else . end) | $2"
 }
 has_granit() { realm "clients/$(realm clients ".[] | select(.client_id == \"$1\") | .id")/client-scopes" 'map(select(.name == "granit")) | length'; }
 same "it has one psql client and one granit scope" "1 1" \
   "$(realm clients 'map(select(.client_id == "psql")) | length') $(realm client-scopes 'map(select(.name == "granit")) | length')"
 same "psql has the granit scope, and the console does not" "1 0" "$(has_granit psql) $(has_granit calada-console)"
+realm "clients/$(realm clients '.[] | select(.client_id == "psql") | .id')" .id -X PATCH -H 'Content-Type: application/json' \
+  -d '{"direct_access_grants_enabled": true}' >/dev/null # The test has no browser to sign in with.
+scripts/local-identity.sh ferriskey.calada.svc:3333
 sub() { awk -v username="$1" '$1 == username { print $2 }' "$work/people"; }
 sed -e "s/0*-0000-0000-0000-000000000001/$(sub karim.haddad)/" \
   -e "s/0*-0000-0000-0000-000000000002/$(sub lea.martin)/" \
@@ -160,8 +164,41 @@ same "with its address" boutique-db "$(body "$seen" .endpoint.host | cut -d. -f1
 platform=$(call "$marc" /platform)
 same "the infra team sees what the database reserves" "200 true 250m 512Mi 1Gi" \
   "$(status "$platform") $(body "$platform" '.machines[0] | "\(.online) \(.used.cpu) \(.used.memory) \(.used.storage)"')"
-same "Karim gives an access" 204 \
-  "$(status "$(call "$karim" $services/boutique-db/access/Application/boutique-api '{"role": "read"}' PUT)")"
+
+forward identity 14443:8443
+kubectl -n calada get secret identity-tls -o 'jsonpath={.data.tls\.crt}' | base64 -d >"$work/authority.pem"
+database_token=$(curl -fsS https://identity.calada.svc:8443/realms/calada/protocol/openid-connect/token \
+  --connect-to identity.calada.svc:8443:localhost:14443 --cacert "$work/authority.pem" \
+  -d grant_type=password -d client_id=psql -d username=lea.martin --data-urlencode 'password=Calada-Sample-2026!' \
+  | jq -r .access_token)
+kubectl -n boutique-ete run client --command \
+  --image "$(kubectl -n boutique-ete get pod boutique-db-1 -o 'jsonpath={.spec.containers[?(@.name=="postgres")].image}')" -- sleep infinity
+kubectl -n boutique-ete wait --for condition=Ready --timeout 60s pod/client
+kubectl -n boutique-ete exec boutique-db-1 -c postgres -- \
+  psql -d app -qc "set role app; create table orders (name text); insert into orders values ('granite')"
+as_lea() { # as_lea <sql>: signs in to the database with the role `read`
+  kubectl -n boutique-ete exec -i client -- env HOST=boutique-db-rw.boutique-ete.svc python3 - read "$database_token" "$1" \
+    <"$work/connect.py" || true
+}
+access=$services/boutique-db/access/User/$(sub lea.martin)
+refused='OAuth bearer authentication failed for user "read"'
+same "Karim gives Léa an access" 204 "$(status "$(call "$karim" "$access" '{"role": "read"}' PUT)")"
+for _ in {1..60}; do
+  seen=$(call "$lea" $services/boutique-db)
+  [[ $(body "$seen" .access.state) != confirmed ]] || break
+  sleep 2
+done
+same "the platform confirms it" confirmed "$(body "$seen" .access.state)"
+same "Léa reads a table with her FerrisKey account" granite "$(as_lea "select name from orders")"
+same "she cannot write" "permission denied for table orders" "$(as_lea "delete from orders")"
+same "Karim removes the access" 204 "$(status "$(call "$karim" "$access" '' DELETE)")"
+for _ in {1..60}; do
+  answer=$(as_lea "select name from orders")
+  [[ $answer != "$refused" ]] || break
+  sleep 2
+done
+same "Léa cannot connect any more" "$refused" "$answer"
+
 resized=$(call "$lea" $services/boutique-db '{"resources": {"cpu": "200m", "memory": "512Mi", "storage": "1Gi"}}' PATCH)
 same "Léa resizes the database" "200 200m" "$(status "$resized") $(body "$resized" .resources.cpu)"
 same "Karim deletes the database" 204 "$(status "$(call "$karim" $services/boutique-db '' DELETE)")"

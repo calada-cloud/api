@@ -1,0 +1,41 @@
+# The local FerrisKey in https: granit refuses an issuer in http. FerrisKey builds the issuer from the
+# address of the request, so its tokens name this address when they are asked for through it.
+# scripts/local-identity.sh creates the Secret `identity-tls` and the ConfigMap `identity`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity
+  namespace: calada
+spec:
+  selector: { app: identity }
+  ports: [{ port: 8443 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity
+  namespace: calada
+spec:
+  selector:
+    matchLabels: { app: identity }
+  template:
+    metadata:
+      labels: { app: identity }
+    spec:
+      containers:
+        - name: caddy
+          image: caddy:2.11.9-alpine
+          env:
+            - name: UPSTREAM
+              valueFrom: { configMapKeyRef: { name: identity, key: UPSTREAM } }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8443, scheme: HTTPS }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: config, mountPath: /etc/caddy }
+            - { name: tls, mountPath: /tls }
+      volumes:
+        - name: config
+          configMap: { name: identity }
+        - name: tls
+          secret: { secretName: identity-tls }
