@@ -75,7 +75,7 @@ An access is one line of `spec.access` on the `Postgres` resource. It has no eff
 
 ## Audit log
 
-Every change leaves one entry in `audit.entries`, whether it was made, refused or failed. The infra team reads the whole log. The members of a project read the changes that were made in it. An entry never changes: triggers refuse it. It is erased after one year.
+Every change leaves one entry in `audit.entries`, whether it was made, refused or failed. Each entry names its organization. The infra team reads the whole log, and the owners of an organization read the log of their organization. The members of a project read the changes that were made in it. An entry never changes: triggers refuse it. It is erased after one year.
 
 ## In a cluster
 

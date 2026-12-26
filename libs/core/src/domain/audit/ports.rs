@@ -9,10 +9,32 @@ use super::{
 use crate::domain::identifier::Identifier;
 
 #[derive(Debug, Clone, Copy)]
+pub enum AuditScope<'a> {
+    Everything,
+    Organization(&'a Identifier),
+    Project(&'a Identifier),
+}
+
+impl<'a> AuditScope<'a> {
+    pub fn organization(self) -> Option<&'a Identifier> {
+        match self {
+            Self::Organization(organization) => Some(organization),
+            Self::Everything | Self::Project(_) => None,
+        }
+    }
+
+    pub fn project(self) -> Option<&'a Identifier> {
+        match self {
+            Self::Project(project) => Some(project),
+            Self::Everything | Self::Organization(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct Selection<'a> {
     pub filter: &'a AuditFilter,
-    /// `None` for the whole log
-    pub project: Option<&'a Identifier>,
+    pub scope: AuditScope<'a>,
     pub from: Timestamp,
     /// Only what is older than this place
     pub before: Cursor,
@@ -51,6 +73,7 @@ pub trait AuditRepository: Send {
 
     fn summarize(
         &mut self,
+        scope: AuditScope<'_>,
         filter: &AuditFilter,
         period: Period,
     ) -> impl Future<Output = Result<AuditSummary, CoreError>> + Send;

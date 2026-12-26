@@ -4,12 +4,21 @@ info:
   version: 1.0.0-alpha.1
   summary: What the console, the CLI and other tools use to talk to Calada.
   description: |
-    **Who can do what.** A person has one role in each of their teams: `owner`, `developer` or `viewer`.
-    "Members" means the three roles. The infra team can use every operation, on every team and project.
+    **Who can do what.** A person has one role in each of their organizations, `owner` or `member`, and one
+    in each of their teams, `owner`, `developer` or `viewer`. "Members" means every role. The infra team can
+    use every operation, on every organization, team and project.
 
-    **Refusals.** A project or a team that the person does not belong to answers `not_found`, as if it did
-    not exist. An action that their role does not allow answers `forbidden`. Refused changes are written to
-    the audit log.
+    The owners of an organization manage its teams, but only open the projects of the teams they belong to.
+    The members of a team are always members of its organization.
+
+    **Refusals.** An organization, a team or a project that the person has no right on answers `not_found`,
+    as if it did not exist. An action that their role does not allow answers `forbidden`. Refused changes are
+    written to the audit log.
+
+    **Identifiers** of organizations, teams and projects come from the name given at their creation, in
+    lowercase and without accents: "Boutique été" becomes `boutique-ete`. They never change and are never
+    given twice: a new "Boutique été" becomes `boutique-ete-2` when the identifier was used by something
+    deleted or renamed.
 
     **Quantities** use the format of the services: `"4Gi"`, `"500m"`. Only a total can be `"0"`.
 
@@ -32,6 +41,8 @@ tags:
     description: Who is signed in.
   - name: catalog
     description: What can be created.
+  - name: organizations
+    description: A group of teams, with its own quota and members.
   - name: projects
     description: A project belongs to one team and contains services.
   - name: services
@@ -40,12 +51,12 @@ tags:
     description: Who can use a service.
   - name: deleted services
     description: Services that were deleted, as long as their data exists.
-  - name: organizations
-    description: A group of teams, with its own quota and members.
   - name: teams
     description: Who works together, and with which role.
   - name: quotas
-    description: What a team can use in all, for all its projects.
+    description: |
+      What a team can use in all, for all its projects. The infra team gives a quota to each organization,
+      and its owners share it between its teams.
   - name: rules
     description: What the members of a team can create alone.
   - name: platform
@@ -53,7 +64,8 @@ tags:
   - name: audit log
     description: |
       Every change asked for in Calada, whether it was allowed, refused (403 and 409) or failed (500 and
-      503). A change tried in the team of someone else answers `not_found`, and is written as `forbidden`.
+      503). A change tried in the team or the organization of someone else answers `not_found`, and is
+      written as `forbidden`.
 
       Reading is not written, nor is what happens outside Calada: connections to a database, backups.
 
@@ -178,8 +190,7 @@ paths:
       tags: [projects]
       summary: Add a project to a team
       description: |
-        For owners of the team. The identifier comes from the name, in lowercase and without accents:
-        "Boutique été" becomes `boutique-ete`. It never changes afterwards.
+        For owners of the team.
       requestBody:
         required: true
         content:
@@ -605,6 +616,233 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         default:
           $ref: '#/components/responses/Failure'
+    post:
+      operationId: createOrganization
+      tags: [organizations]
+      summary: Create an organization
+      description: For the infra team. It starts without a team or a member, and with a quota of zero.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  $ref: '#/components/schemas/DisplayName'
+            example:
+              name: Exemple Labo
+      responses:
+        '201':
+          description: The organization, empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationDetails'
+              example:
+                id: exemple-labo
+                name: Exemple Labo
+                role: null
+                members: []
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/OrganizationNameTaken'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: getOrganization
+      tags: [organizations]
+      summary: Get an organization and its members
+      description: For members.
+      responses:
+        '200':
+          $ref: '#/components/responses/OrganizationDetails'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    patch:
+      operationId: renameOrganization
+      tags: [organizations]
+      summary: Rename an organization
+      description: For owners. The identifier stays the same.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  $ref: '#/components/schemas/DisplayName'
+            example:
+              name: Exemple Groupe
+      responses:
+        '200':
+          $ref: '#/components/responses/OrganizationDetails'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/OrganizationNameTaken'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: deleteOrganization
+      tags: [organizations]
+      summary: Delete an organization that has no team left
+      description: |
+        For the infra team. It cannot be recovered. Its quota goes back to the platform, and its audit log
+        stays readable by the infra team.
+      responses:
+        '204':
+          description: The organization does not exist any more.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`not_empty`. The organization still has a team.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: not_empty
+                message: Delete the teams of this organization first.
+                status: 409
+                details: {}
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}/teams:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: listOrganizationTeams
+      tags: [organizations]
+      summary: List the teams of an organization
+      description: For members. Seeing a team here does not open its projects.
+      responses:
+        '200':
+          description: The teams, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Team'
+              example:
+                items:
+                  - id: produit-web
+                    name: Produit web
+                    organization: {id: exemple, name: Exemple}
+                    projects:
+                      - {id: boutique, name: Boutique}
+                    members:
+                      - {person: {id: karim.haddad@example.org, name: Karim Haddad}, role: owner}
+                      - {person: {id: lea.martin@example.org, name: Léa Martin}, role: developer}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}/members/{person}:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+      - $ref: '#/components/parameters/Person'
+    put:
+      operationId: setOrganizationMember
+      tags: [organizations]
+      summary: Add a member to an organization, or change their role
+      description: |
+        For owners, except on themselves: they would lock themselves out.
+
+        This opens no project: add the person to a team with `setMember`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  $ref: '#/components/schemas/OrganizationRole'
+            example:
+              role: member
+      responses:
+        '204':
+          description: The person has this role in the organization.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    delete:
+      operationId: removeOrganizationMember
+      tags: [organizations]
+      summary: Remove a member from an organization
+      description: |
+        For owners, except on themselves. The person leaves every team of the organization.
+
+        They also lose every access they were given by name on the services of its projects, unlike with
+        `removeMember`: someone who leaves the organization no longer reaches its services. The accesses of
+        their groups do not change.
+
+        Removing someone who is not a member succeeds, and still removes these accesses.
+
+        When the person is the only owner of one of the teams, nothing changes.
+      responses:
+        '204':
+          description: |
+            The person is not in the organization nor in its teams, and has no access of their own on its
+            services.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastOwner'
+        default:
+          $ref: '#/components/responses/Failure'
+
   /teams:
     get:
       operationId: listTeams
@@ -646,30 +884,20 @@ paths:
       tags: [teams]
       summary: Create a team, with its first project and its owner
       description: |
-        For the infra team. The identifiers come from the names, as in `createProject`.
+        For the owners of the organization. The owner of the team joins the organization, as in `setMember`.
 
-        The team starts with a small quota, within what the platform has left, and with the default rules.
+        The team starts with a small quota, within what the organization has left, and with the default rules.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateTeam'
-            examples:
-              existingOrganization:
-                summary: In an organization that exists
-                value:
-                  name: Recherche
-                  organization: {id: exemple}
-                  project: {name: Prototype}
-                  owner: julie.caron@example.org
-              newOrganization:
-                summary: With a new organization
-                value:
-                  name: Recherche
-                  organization: {name: Exemple Labo}
-                  project: {name: Prototype}
-                  owner: julie.caron@example.org
+            example:
+              name: Recherche
+              organization: {id: exemple-labo}
+              project: {name: Prototype}
+              owner: julie.caron@example.org
       responses:
         '201':
           description: The team.
@@ -686,8 +914,7 @@ paths:
                 members:
                   - {person: {id: julie.caron@example.org, name: Julie Caron}, role: owner}
         '400':
-          description: |
-            `invalid_request`. An organization or an owner that does not exist is an invalid field.
+          description: '`invalid_request`. An owner that does not exist is an invalid field.'
           content:
             application/json:
               schema:
@@ -704,8 +931,10 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
-          description: '`name_taken`, by a team, an organization or a project.'
+          description: '`name_taken`, by a team or a project.'
           content:
             application/json:
               schema:
@@ -725,7 +954,7 @@ paths:
       operationId: getTeam
       tags: [teams]
       summary: Get a team, its projects and its members
-      description: For members.
+      description: For members, and for the owners of the organization.
       responses:
         '200':
           description: The team.
@@ -748,21 +977,49 @@ paths:
           $ref: '#/components/responses/NotFound'
         default:
           $ref: '#/components/responses/Failure'
+    delete:
+      operationId: deleteTeam
+      tags: [teams]
+      summary: Delete a team that has no service left
+      description: |
+        For the owners of the organization. It cannot be recovered. Its projects are deleted with it, its quota
+        goes back to the organization, and its members stay in the organization.
+
+        A deleted service counts as long as its data exists.
+      responses:
+        '204':
+          description: The team and its projects do not exist any more.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`not_empty`. A project of the team still has a service, or the data of a deleted one.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: not_empty
+                message: A project of this team still has a service.
+                status: 409
+                details: {}
+        default:
+          $ref: '#/components/responses/Failure'
 
   /teams/{team}/members/{person}:
     parameters:
       - $ref: '#/components/parameters/Team'
-      - name: person
-        in: path
-        required: true
-        schema:
-          $ref: '#/components/schemas/PersonId'
-        example: tom.nguyen@example.org
+      - $ref: '#/components/parameters/Person'
     put:
       operationId: setMember
       tags: [teams]
       summary: Add a member, or change their role
-      description: For owners.
+      description: |
+        For the owners of the team or of its organization. Someone who is not in the organization joins it, with
+        the role `member`.
       requestBody:
         required: true
         content:
@@ -796,9 +1053,10 @@ paths:
       tags: [teams]
       summary: Remove a member
       description: |
-        For owners. Removing someone who is not a member succeeds.
+        For the owners of the team or of its organization. Removing someone who is not a member succeeds.
 
-        The person keeps the accesses they have on services: remove them with `revokeAccess`.
+        The person stays in the organization, and keeps the accesses they have on services: remove them with
+        `revokeAccess`.
       responses:
         '204':
           description: The person is not in the team.
@@ -817,9 +1075,9 @@ paths:
     get:
       operationId: listPeople
       tags: [teams]
-      summary: Find a person to add to a team
+      summary: Find a person to add to a team or an organization
       description: |
-        For the owners of a team. A person appears after they have signed in to Calada once.
+        For the owners of a team or of an organization. A person appears after they have signed in to Calada once.
       parameters:
         - name: search
           in: query
@@ -886,6 +1144,110 @@ paths:
         default:
           $ref: '#/components/responses/Failure'
 
+  /organization-quotas:
+    get:
+      operationId: listOrganizationQuotas
+      tags: [quotas]
+      summary: List the quota of every organization
+      description: For the infra team.
+      responses:
+        '200':
+          description: The quotas, sorted by organization name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrganizationQuota'
+              example:
+                items:
+                  - organization: {id: exemple-labo, name: Exemple Labo}
+                    limit: {cpu: '0', memory: '0', storage: '0'}
+                    given: {cpu: '0', memory: '0', storage: '0'}
+                    teams: []
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}/quota:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: getOrganizationQuota
+      tags: [quotas]
+      summary: Get what an organization can use, and what its teams received
+      description: For members.
+      responses:
+        '200':
+          $ref: '#/components/responses/OrganizationQuota'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+    put:
+      operationId: setOrganizationQuota
+      tags: [quotas]
+      summary: Change what an organization can use
+      description: |
+        For the infra team. A limit cannot go below what the teams of the organization received, nor above what
+        the platform has left. Keeping the current limit of a resource is never refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetQuota'
+            example:
+              limit: {cpu: '88', memory: 192Gi, storage: 9000Gi}
+      responses:
+        '200':
+          $ref: '#/components/responses/OrganizationQuota'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`limit_below_usage` or `capacity_exceeded`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                limitBelowUsage:
+                  summary: 64Gi asked for, 96Gi already given to the teams
+                  value:
+                    code: limit_below_usage
+                    message: The teams of the organization already received 96Gi of memory.
+                    status: 409
+                    details:
+                      used: {cpu: '48', memory: 96Gi, storage: 1500Gi}
+                capacityExceeded:
+                  summary: 32Gi more, with 24Gi left
+                  value:
+                    code: capacity_exceeded
+                    message: The platform lacks 8Gi of memory.
+                    status: 409
+                    details:
+                      capacity:
+                        available: {cpu: '12', memory: 24Gi, storage: 2Ti}
+                        requested: {cpu: '0', memory: 32Gi, storage: '0'}
+                        missing: {cpu: '0', memory: 8Gi, storage: '0'}
+        default:
+          $ref: '#/components/responses/Failure'
+
   /teams/{team}/quota:
     parameters:
       - $ref: '#/components/parameters/Team'
@@ -893,7 +1255,7 @@ paths:
       operationId: getQuota
       tags: [quotas]
       summary: Get what a team can use, what it uses, and where
-      description: For members.
+      description: For members, and for the owners of the organization.
       responses:
         '200':
           $ref: '#/components/responses/Quota'
@@ -908,19 +1270,14 @@ paths:
       tags: [quotas]
       summary: Change what a team can use
       description: |
-        For the infra team. A limit cannot go below what the team uses, nor above what the platform has left.
-        Keeping the current limit of a resource is never refused.
+        For the owners of the organization. A limit cannot go below what the team uses, nor above what the
+        organization has left. Keeping the current limit of a resource is never refused.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [limit]
-              properties:
-                limit:
-                  $ref: '#/components/schemas/ResourcesTotal'
+              $ref: '#/components/schemas/SetQuota'
             example:
               limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
       responses:
@@ -953,7 +1310,7 @@ paths:
                   summary: 32Gi more, with 24Gi left
                   value:
                     code: capacity_exceeded
-                    message: The platform lacks 8Gi of memory.
+                    message: The organization Exemple lacks 8Gi of memory.
                     status: 409
                     details:
                       capacity:
@@ -970,7 +1327,9 @@ paths:
       operationId: listRules
       tags: [rules]
       summary: List what the members can create alone
-      description: For members. There is one rule for each kind of service that can be created.
+      description: |
+        For members, and for the owners of the organization. There is one rule for each kind of service that can
+        be created.
       responses:
         '200':
           description: The rules.
@@ -1008,8 +1367,8 @@ paths:
       tags: [rules]
       summary: Change a rule
       description: |
-        For the infra team. The services that exist stay as they are. The rule applies when a service is
-        created or grows.
+        For the owners of the organization. The services that exist stay as they are. The rule applies when a
+        service is created or grows.
       requestBody:
         required: true
         content:
@@ -1101,6 +1460,7 @@ paths:
         - $ref: '#/components/parameters/OutcomeFilter'
         - $ref: '#/components/parameters/ErrorFilter'
         - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/OrganizationFilter'
         - $ref: '#/components/parameters/TeamFilter'
         - $ref: '#/components/parameters/ActorFilter'
         - $ref: '#/components/parameters/ResourceFilter'
@@ -1118,6 +1478,7 @@ paths:
                     actor: {id: tom.nguyen@example.org, name: Tom Nguyen}
                     action: service.create
                     outcome: refused
+                    organization: {id: exemple, name: Exemple}
                     team: {id: produit-web, name: Produit web}
                     project: {id: boutique, name: Boutique}
                     service: {kind: database, name: stats-db}
@@ -1135,6 +1496,7 @@ paths:
                     actor: {id: samira.benali@example.org, name: Samira Benali}
                     action: quota.update
                     outcome: allowed
+                    organization: {id: exemple, name: Exemple}
                     team: {id: donnees, name: Données}
                     project: null
                     service: null
@@ -1158,7 +1520,7 @@ paths:
       operationId: getAuditEntry
       tags: [audit log]
       summary: Get one entry of the audit log
-      description: For the infra team.
+      description: For the infra team, and for the owners of the organization of the entry.
       parameters:
         - name: entry
           in: path
@@ -1179,6 +1541,7 @@ paths:
                 actor: {id: karim.haddad@example.org, name: Karim Haddad}
                 action: access.grant
                 outcome: allowed
+                organization: {id: exemple, name: Exemple}
                 team: {id: produit-web, name: Produit web}
                 project: {id: boutique, name: Boutique}
                 service: {kind: database, name: boutique-db}
@@ -1227,51 +1590,127 @@ paths:
         - $ref: '#/components/parameters/OutcomeFilter'
         - $ref: '#/components/parameters/ErrorFilter'
         - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/OrganizationFilter'
         - $ref: '#/components/parameters/TeamFilter'
         - $ref: '#/components/parameters/ActorFilter'
         - $ref: '#/components/parameters/ResourceFilter'
       responses:
         '200':
-          description: The counts.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuditSummary'
-              example:
-                from: '2026-12-24T09:00:00Z'
-                to: '2026-12-25T09:00:00Z'
-                total: {allowed: 9, refused: 2, failed: 1}
-                timeline:
-                  - {allowed: 4, refused: 1, failed: 0}
-                  - {allowed: 3, refused: 0, failed: 1}
-                  - {allowed: 0, refused: 0, failed: 0}
-                  - {allowed: 2, refused: 1, failed: 0}
-                facets:
-                  outcome:
-                    - {value: allowed, name: null, count: 9}
-                    - {value: refused, name: null, count: 2}
-                    - {value: failed, name: null, count: 1}
-                  error:
-                    - {value: forbidden, name: null, count: 1}
-                    - {value: maximum_exceeded, name: null, count: 1}
-                    - {value: unavailable, name: null, count: 1}
-                  action:
-                    - {value: service.create, name: null, count: 7}
-                    - {value: access.grant, name: null, count: 5}
-                  team:
-                    - {value: produit-web, name: Produit web, count: 10}
-                    - {value: donnees, name: Données, count: 2}
-                  actor:
-                    - {value: karim.haddad@example.org, name: Karim Haddad, count: 8}
-                    - {value: tom.nguyen@example.org, name: Tom Nguyen, count: 4}
-                  resource:
-                    - {value: boutique-db, name: boutique-db, count: 12}
+          $ref: '#/components/responses/AuditSummary'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}/audit-log:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: listOrganizationAuditEntries
+      tags: [audit log]
+      summary: Read the audit log of an organization, the most recent entry first
+      description: |
+        For owners. What concerns the organization, its teams and their projects. The filters are those of
+        `listAuditEntries`.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: from
+          in: query
+          description: Entries at or after this time.
+          schema:
+            $ref: '#/components/schemas/Moment'
+          example: '2026-12-24T09:00:00Z'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/OutcomeFilter'
+        - $ref: '#/components/parameters/ErrorFilter'
+        - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/TeamFilter'
+        - $ref: '#/components/parameters/ActorFilter'
+        - $ref: '#/components/parameters/ResourceFilter'
+      responses:
+        '200':
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+              example:
+                items:
+                  - id: evt_01jfy4c1t8
+                    at: '2026-12-25T09:02:17.310Z'
+                    actor: {id: karim.haddad@example.org, name: Karim Haddad}
+                    action: organization_member.remove
+                    outcome: allowed
+                    organization: {id: exemple, name: Exemple}
+                    team: null
+                    project: null
+                    service: null
+                    beneficiary: null
+                    member: {id: tom.nguyen@example.org, name: Tom Nguyen}
+                    changes: []
+                    error: null
+                nextCursor: null
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Failure'
+
+  /organizations/{organization}/audit-log-summary:
+    parameters:
+      - $ref: '#/components/parameters/Organization'
+    get:
+      operationId: summarizeOrganizationAuditLog
+      tags: [audit log]
+      summary: Count the entries of an organization over a period
+      description: For owners. The filters are those of `listAuditEntries`.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Entries at or after this time.
+          schema:
+            $ref: '#/components/schemas/Moment'
+          example: '2026-12-24T09:00:00Z'
+        - $ref: '#/components/parameters/To'
+        - name: parts
+          in: query
+          description: In how many equal parts the timeline cuts the period.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 48
+          example: 4
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/OutcomeFilter'
+        - $ref: '#/components/parameters/ErrorFilter'
+        - $ref: '#/components/parameters/ActionFilter'
+        - $ref: '#/components/parameters/TeamFilter'
+        - $ref: '#/components/parameters/ActorFilter'
+        - $ref: '#/components/parameters/ResourceFilter'
+      responses:
+        '200':
+          $ref: '#/components/responses/AuditSummary'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         default:
           $ref: '#/components/responses/Failure'
 
@@ -1300,6 +1739,7 @@ paths:
                     actor: {id: karim.haddad@example.org, name: Karim Haddad}
                     action: access.grant
                     outcome: allowed
+                    organization: {id: exemple, name: Exemple}
                     team: {id: produit-web, name: Produit web}
                     project: {id: boutique, name: Boutique}
                     service: {kind: database, name: boutique-db}
@@ -1348,6 +1788,20 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
       example: produit-web
+    Organization:
+      name: organization
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: exemple
+    Person:
+      name: person
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/PersonId'
+      example: tom.nguyen@example.org
     Cursor:
       name: cursor
       in: query
@@ -1377,8 +1831,8 @@ components:
       name: search
       in: query
       description: |
-        Words that must all be in the actor, the action, the resource, the team or the identifier of the
-        entry, without regard to case or accents.
+        Words that must all be in the actor, the action, the resource, the team, the organization or the
+        identifier of the entry, without regard to case or accents.
       schema:
         type: string
         maxLength: 200
@@ -1408,6 +1862,15 @@ components:
         items:
           $ref: '#/components/schemas/AuditAction'
       example: [service.create]
+    OrganizationFilter:
+      name: organization
+      in: query
+      description: Identifiers or names, without regard to case or accents.
+      schema:
+        type: array
+        items:
+          type: string
+      example: [Exemple]
     TeamFilter:
       name: team
       in: query
@@ -1431,7 +1894,7 @@ components:
       in: query
       description: |
         Names, without regard to case or accents. The resource of an entry is its service, or else its
-        project, or else its team.
+        project, its team, or its organization.
       schema:
         type: array
         items:
@@ -1507,6 +1970,38 @@ components:
             backupSettings: {enabled: true, schedule: 0 3 * * *, retentionDays: 14}
             retainDays: 7
             restoredFrom: null
+    OrganizationDetails:
+      description: The organization.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OrganizationDetails'
+          example:
+            id: exemple
+            name: Exemple
+            role: owner
+            members:
+              - {person: {id: karim.haddad@example.org, name: Karim Haddad}, role: owner}
+              - {person: {id: lea.martin@example.org, name: Léa Martin}, role: member}
+    OrganizationQuota:
+      description: The quota of the organization.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OrganizationQuota'
+          example:
+            organization: {id: exemple, name: Exemple}
+            limit: {cpu: '88', memory: 192Gi, storage: 9000Gi}
+            given: {cpu: '64', memory: 128Gi, storage: 6500Gi}
+            teams:
+              - team: {id: donnees, name: Données}
+                limit: {cpu: '48', memory: 96Gi, storage: 6000Gi}
+                used: {cpu: '20', memory: 48Gi, storage: 2100Gi}
+                services: 4
+              - team: {id: produit-web, name: Produit web}
+                limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
+                used: {cpu: '5', memory: 10Gi, storage: 110Gi}
+                services: 2
     Quota:
       description: The quota of the team.
       content:
@@ -1533,6 +2028,54 @@ components:
                 name: stats-db
                 deleted: true
                 resources: {cpu: '1', memory: 2Gi, storage: 20Gi}
+    AuditSummary:
+      description: The counts.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AuditSummary'
+          example:
+            from: '2026-12-24T09:00:00Z'
+            to: '2026-12-25T09:00:00Z'
+            total: {allowed: 9, refused: 2, failed: 1}
+            timeline:
+              - {allowed: 4, refused: 1, failed: 0}
+              - {allowed: 3, refused: 0, failed: 1}
+              - {allowed: 0, refused: 0, failed: 0}
+              - {allowed: 2, refused: 1, failed: 0}
+            facets:
+              outcome:
+                - {value: allowed, name: null, count: 9}
+                - {value: refused, name: null, count: 2}
+                - {value: failed, name: null, count: 1}
+              error:
+                - {value: forbidden, name: null, count: 1}
+                - {value: maximum_exceeded, name: null, count: 1}
+                - {value: unavailable, name: null, count: 1}
+              action:
+                - {value: service.create, name: null, count: 7}
+                - {value: access.grant, name: null, count: 5}
+              organization:
+                - {value: exemple, name: Exemple, count: 12}
+              team:
+                - {value: produit-web, name: Produit web, count: 10}
+                - {value: donnees, name: Données, count: 2}
+              actor:
+                - {value: karim.haddad@example.org, name: Karim Haddad, count: 8}
+                - {value: tom.nguyen@example.org, name: Tom Nguyen, count: 4}
+              resource:
+                - {value: boutique-db, name: boutique-db, count: 12}
+    OrganizationNameTaken:
+      description: '`name_taken`, by another organization, without regard to case or accents.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: name_taken
+            message: An organization already has the name Exemple Labo.
+            status: 409
+            details: {takenBy: organization}
     LastOwner:
       description: '`last_owner`. A team always has an owner.'
       content:
@@ -1581,7 +2124,7 @@ components:
             status: 403
             details: {}
     NotFound:
-      description: '`not_found`. It does not exist, or the person does not belong to the team.'
+      description: '`not_found`. It does not exist, or the person has no right on it.'
       content:
         application/json:
           schema:
@@ -1754,9 +2297,10 @@ components:
         | `maximum_exceeded` | 409 | A rule of the team limits the size of a service |
         | `storage_shrink` | 409 | Storage can grow but never shrink |
         | `backup_missing` | 409 | No confirmed backup can be restored |
-        | `limit_below_usage` | 409 | The team already uses more than this quota |
-        | `capacity_exceeded` | 409 | The platform does not have enough left for this quota |
+        | `limit_below_usage` | 409 | More than this quota is already used by the team, or given to the teams |
+        | `capacity_exceeded` | 409 | The organization or the platform does not have enough left for this quota |
         | `last_owner` | 409 | A team always has an owner |
+        | `not_empty` | 409 | Only an empty team or organization can be deleted |
         | `internal` | 500 | A bug in Calada |
         | `unavailable` | 503 | The platform does not answer |
       enum:
@@ -1772,6 +2316,7 @@ components:
         - limit_below_usage
         - capacity_exceeded
         - last_owner
+        - not_empty
         - internal
         - unavailable
     ErrorDetails:
@@ -1807,7 +2352,7 @@ components:
           description: With `maximum_exceeded`. What the service would use, all copies included.
           $ref: '#/components/schemas/OneResource'
         used:
-          description: With `limit_below_usage`. What the team uses.
+          description: With `limit_below_usage`. What the team uses, or what the teams of the organization received.
           $ref: '#/components/schemas/ResourcesTotal'
         capacity:
           description: With `capacity_exceeded`.
@@ -1834,13 +2379,15 @@ components:
       required: [available, requested, missing]
       properties:
         available:
-          description: What the platform has not given to any team yet.
+          description: |
+            For a team, what its organization has not given to any team yet. For an organization, what the
+            platform has not given to any organization yet.
           $ref: '#/components/schemas/ResourcesTotal'
         requested:
-          description: What the change adds to the quota of the team.
+          description: What the change adds to the quota.
           $ref: '#/components/schemas/ResourcesTotal'
         missing:
-          description: What the platform lacks. "0" for a resource that is sufficient.
+          description: What is lacking. "0" for a resource that is sufficient.
           $ref: '#/components/schemas/ResourcesTotal'
 
     PersonId:
@@ -1906,6 +2453,30 @@ components:
           $ref: '#/components/schemas/DisplayName'
         role:
           $ref: '#/components/schemas/OwnOrganizationRole'
+    OrganizationDetails:
+      type: object
+      required: [id, name, role, members]
+      properties:
+        id:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        role:
+          $ref: '#/components/schemas/OwnOrganizationRole'
+        members:
+          type: array
+          description: |
+            Sorted by name. An organization can have no owner: the infra team manages it until there is one.
+          items:
+            $ref: '#/components/schemas/OrganizationMember'
+    OrganizationMember:
+      type: object
+      required: [person, role]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        role:
+          $ref: '#/components/schemas/OrganizationRole'
     Project:
       type: object
       required: [id, name, team, organization, role]
@@ -1976,21 +2547,12 @@ components:
         name:
           $ref: '#/components/schemas/DisplayName'
         organization:
-          oneOf:
-            - title: ExistingOrganization
-              type: object
-              additionalProperties: false
-              required: [id]
-              properties:
-                id:
-                  $ref: '#/components/schemas/Identifier'
-            - title: NewOrganization
-              type: object
-              additionalProperties: false
-              required: [name]
-              properties:
-                name:
-                  $ref: '#/components/schemas/DisplayName'
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              $ref: '#/components/schemas/Identifier'
         project:
           type: object
           additionalProperties: false
@@ -2001,6 +2563,44 @@ components:
         owner:
           $ref: '#/components/schemas/PersonId'
 
+    SetQuota:
+      type: object
+      additionalProperties: false
+      required: [limit]
+      properties:
+        limit:
+          $ref: '#/components/schemas/ResourcesTotal'
+    OrganizationQuota:
+      type: object
+      required: [organization, limit, given, teams]
+      properties:
+        organization:
+          $ref: '#/components/schemas/OrganizationRef'
+        limit:
+          $ref: '#/components/schemas/ResourcesTotal'
+        given:
+          description: The sum of the limits of the teams.
+          $ref: '#/components/schemas/ResourcesTotal'
+        teams:
+          type: array
+          description: Every team of the organization, sorted by name.
+          items:
+            $ref: '#/components/schemas/TeamShare'
+    TeamShare:
+      type: object
+      required: [team, limit, used, services]
+      properties:
+        team:
+          $ref: '#/components/schemas/TeamRef'
+        limit:
+          $ref: '#/components/schemas/ResourcesTotal'
+        used:
+          description: As in the quota of the team, deleted services included.
+          $ref: '#/components/schemas/ResourcesTotal'
+        services:
+          type: integer
+          minimum: 0
+          description: How many services the team has, without the deleted ones.
     Quota:
       type: object
       required: [team, limit, used, consumers]
@@ -2616,6 +3216,7 @@ components:
         - actor
         - action
         - outcome
+        - organization
         - team
         - project
         - service
@@ -2634,18 +3235,23 @@ components:
           $ref: '#/components/schemas/AuditAction'
         outcome:
           $ref: '#/components/schemas/Outcome'
+        organization:
+          description: '`null` when an organization could not be created.'
+          oneOf:
+            - $ref: '#/components/schemas/OrganizationRef'
+            - type: 'null'
         team:
-          description: '`null` when a team could not be created.'
+          description: '`null` when the change is about an organization, or when a team could not be created.'
           oneOf:
             - $ref: '#/components/schemas/TeamRef'
             - type: 'null'
         project:
-          description: '`null` when the change is about a team.'
+          description: '`null` when the change is about a team or an organization.'
           oneOf:
             - $ref: '#/components/schemas/ProjectRef'
             - type: 'null'
         service:
-          description: '`null` when the change is about a project or a team.'
+          description: '`null` when the change is about a project, a team or an organization.'
           oneOf:
             - $ref: '#/components/schemas/ServiceRef'
             - type: 'null'
@@ -2655,7 +3261,7 @@ components:
             - $ref: '#/components/schemas/Beneficiary'
             - type: 'null'
         member:
-          description: Set when a member is added, changed or removed.
+          description: Set when a member of a team or an organization is added, changed or removed.
           oneOf:
             - $ref: '#/components/schemas/Person'
             - type: 'null'
@@ -2674,7 +3280,12 @@ components:
       else: {properties: {error: {type: object}}}
     AuditAction:
       type: string
-      description: '`service.restore` creates a database from a backup.'
+      description: |
+        `service.restore` creates a database from a backup. `organization.update` changes the name.
+
+        Someone who joins an organization through one of its teams also gets an `organization_member.set`
+        entry. For someone who leaves an organization, each team they leave also gets a `member.remove` entry,
+        and each access they lose an `access.revoke` entry.
       enum:
         - service.create
         - service.restore
@@ -2684,7 +3295,14 @@ components:
         - access.grant
         - access.revoke
         - project.create
+        - organization.create
+        - organization.update
+        - organization.delete
+        - organization_member.set
+        - organization_member.remove
+        - organization_quota.update
         - team.create
+        - team.delete
         - member.set
         - member.remove
         - quota.update
@@ -2756,13 +3374,15 @@ components:
             How many entries each value of a filter would keep. A filter does not change its own counts, so
             that the other values stay offered. Every outcome is listed, and the 10 most frequent values of
             the other filters.
-          required: [outcome, error, action, team, actor, resource]
+          required: [outcome, error, action, organization, team, actor, resource]
           properties:
             outcome:
               $ref: '#/components/schemas/Facet'
             error:
               $ref: '#/components/schemas/Facet'
             action:
+              $ref: '#/components/schemas/Facet'
+            organization:
               $ref: '#/components/schemas/Facet'
             team:
               $ref: '#/components/schemas/Facet'

@@ -26,6 +26,8 @@ pub struct AuditEntryResponse {
     action: String,
     outcome: String,
     #[schema(required)]
+    organization: Option<NamedResponse>,
+    #[schema(required)]
     team: Option<NamedResponse>,
     /// `null` when the change is about a team
     #[schema(required)]
@@ -106,6 +108,7 @@ pub struct FacetsResponse {
     outcome: Vec<FacetValueResponse>,
     error: Vec<FacetValueResponse>,
     action: Vec<FacetValueResponse>,
+    organization: Vec<FacetValueResponse>,
     team: Vec<FacetValueResponse>,
     actor: Vec<FacetValueResponse>,
     resource: Vec<FacetValueResponse>,
@@ -139,6 +142,7 @@ impl From<AuditRecord> for AuditEntryResponse {
             actor: entry.actor.into(),
             action: entry.action,
             outcome: entry.outcome,
+            organization: entry.organization.map(Into::into),
             team: entry.team.map(Into::into),
             project: entry.project.map(Into::into),
             service: entry.service.map(|service| ServiceRefResponse {
@@ -214,6 +218,7 @@ impl From<Facets> for FacetsResponse {
                 .into(),
             error: values(facets.error),
             action: values(facets.action),
+            organization: values(facets.organization),
             team: values(facets.team),
             actor: values(facets.actor),
             resource: values(facets.resource),

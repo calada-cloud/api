@@ -5,7 +5,7 @@ use crate::{
     domain::{
         identifier::Identifier,
         organization::{OrganizationRole, ports::OrganizationRepository},
-        person::Caller,
+        person::{Caller, PersonId},
         team::Organization,
     },
     infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
@@ -59,5 +59,29 @@ impl OrganizationRepository for PgOrganizationRepository<'_> {
         .into_iter()
         .map(TryFrom::try_from)
         .collect()
+    }
+
+    async fn find(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<Option<(Organization, Option<OrganizationRole>)>, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_as!(
+            OrganizationRow,
+            r#"
+            SELECT o.id, o.name, m.role AS "role?"
+            FROM directory.organizations o
+            LEFT JOIN directory.organization_members m ON m.organization_id = o.id AND m.person_id = $2
+            WHERE o.id = $1
+            "#,
+            organization.as_str(),
+            person.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .map(TryFrom::try_from)
+        .transpose()
     }
 }
