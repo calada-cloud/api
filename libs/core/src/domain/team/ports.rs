@@ -1,7 +1,14 @@
 use calada_common::CoreError;
 
-use super::{Role, Team};
+use super::{Role, Team, TeamDetails};
 use crate::domain::{identifier::Identifier, person::PersonId};
+
+#[derive(Debug, Clone, Copy)]
+pub enum TeamSelection<'a> {
+    All,
+    OfOrganization(&'a Identifier),
+    One(&'a Identifier),
+}
 
 pub trait TeamRepository: Send {
     /// Sorted by name.
@@ -12,4 +19,10 @@ pub trait TeamRepository: Send {
         team: &Identifier,
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<(Team, Option<Role>)>, CoreError>> + Send;
+
+    /// With their projects and members, sorted by name.
+    fn details(
+        &mut self,
+        selection: TeamSelection<'_>,
+    ) -> impl Future<Output = Result<Vec<TeamDetails>, CoreError>> + Send;
 }

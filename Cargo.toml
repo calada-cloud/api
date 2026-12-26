@@ -56,6 +56,7 @@ calada-handlers-platform = { path = "libs/handlers-platform" }
 calada-handlers-projects = { path = "libs/handlers-projects" }
 calada-handlers-quotas = { path = "libs/handlers-quotas" }
 calada-handlers-services = { path = "libs/handlers-services" }
+calada-handlers-teams = { path = "libs/handlers-teams" }
 calada-macros = { path = "libs/macros" }
 
 [workspace.lints.rust]

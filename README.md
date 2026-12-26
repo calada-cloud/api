@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** The organizations of a person are listed. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. An organization, its members, the teams and the people who can be added to them can be read. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -94,7 +94,7 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 | `libs/core` | `domain`, `application` (use cases) and `infrastructure` (adapters) |
 | `libs/auth` | Verification of FerrisKey tokens |
 | `libs/handlers` | What the HTTP handlers share: state, errors, authentication, health |
-| `libs/handlers-audit`, `-identity`, `-catalog`, `-organizations`, `-platform`, `-projects`, `-quotas`, `-services` | One file per operation of the contract |
+| `libs/handlers-audit`, `-identity`, `-catalog`, `-organizations`, `-platform`, `-projects`, `-quotas`, `-services`, `-teams` | One file per operation of the contract |
 | `libs/macros` | `#[transactional]` and `#[repository]` |
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |

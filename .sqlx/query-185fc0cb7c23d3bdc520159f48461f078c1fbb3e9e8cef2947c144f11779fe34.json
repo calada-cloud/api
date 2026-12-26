@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, name\n            FROM directory.people\n            WHERE signed_in_at IS NOT NULL\n              AND (strpos(directory.plain(id), directory.plain($1)) > 0\n                  OR strpos(directory.plain(name), directory.plain($1)) > 0)\n            ORDER BY name COLLATE \"und-x-icu\", id\n            LIMIT 50\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "185fc0cb7c23d3bdc520159f48461f078c1fbb3e9e8cef2947c144f11779fe34"
+}

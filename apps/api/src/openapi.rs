@@ -5,7 +5,9 @@ use calada_handlers_audit::{
 };
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
-use calada_handlers_organizations::{self as organizations, list_organizations};
+use calada_handlers_organizations::{
+    self as organizations, get_organization, list_organization_teams, list_organizations,
+};
 use calada_handlers_platform::{self as platform, get_platform};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
 use calada_handlers_quotas::{
@@ -15,6 +17,7 @@ use calada_handlers_services::{
     self as services, create_service, delete_service, get_service, grant_access, list_all_services,
     list_deleted_services, list_services, recover_service, revoke_access, update_service,
 };
+use calada_handlers_teams::{self as teams, get_team, list_people, list_teams};
 use utoipa::{
     Modify, OpenApi,
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
@@ -29,6 +32,11 @@ use utoipa::{
         get_session::handler,
         list_catalog::handler,
         list_organizations::handler,
+        get_organization::handler,
+        list_organization_teams::handler,
+        list_teams::handler,
+        get_team::handler,
+        list_people::handler,
         list_projects::handler,
         create_project::handler,
         list_all_services::handler,
@@ -61,6 +69,7 @@ use utoipa::{
         (name = identity::TAG, description = "The person who is signed in"),
         (name = catalog::TAG, description = "What can be created"),
         (name = organizations::TAG, description = "A group of teams, with its own quota and members"),
+        (name = teams::TAG, description = "The people of a team, and who can be added to one"),
         (name = projects::TAG, description = "A project belongs to one team and contains services"),
         (name = services::TAG, description = "What runs in a project"),
         (name = services::ACCESS_TAG, description = "Who can use a service"),
