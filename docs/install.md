@@ -11,9 +11,9 @@ Every command runs from a clone of this repository, in one `bash` session: the l
 | Kubernetes 1.35 or later, with containerd 2.1 or later | Databases load the sign-in module from an image volume. `kubectl get nodes -o wide` shows both versions. |
 | A default `StorageClass` | For the volumes of the databases. Use one that can grow volumes: increasing the storage of a database needs it. |
 | An ingress controller | It has to end TLS itself and send `X-Forwarded-Proto`. FerrisKey builds its address from it. |
-| [cert-manager](https://cert-manager.io) 1.22, with a `ClusterIssuer` | The certificate of FerrisKey has to come from a public authority, such as Let's Encrypt: the API does not accept a private one. |
+| [cert-manager](https://cert-manager.io) 1.22, with a `ClusterIssuer` | Its authority can be public, such as Let's Encrypt, or private. The workstations of the people who use Calada have to trust a private one. |
 | Three DNS names that lead to the ingress | `console.`, `api.` and `id.`, under your domain. The pods must be able to reach `id.` too. |
-| An S3 bucket | Its storage must support STS `AssumeRole` with a session policy. AWS S3 and RustFS do. |
+| An S3 bucket | Its storage must support STS `AssumeRole` with a session policy. AWS S3 and RustFS do. In `https`, its certificate has to come from a public authority. |
 | [metrics-server](https://github.com/kubernetes-sigs/metrics-server) | Optional. Without it, the console does not show the CPU and memory that databases use. |
 
 On your workstation: `bash`, `kubectl`, `helm`, `curl`, `jq` and `openssl`.
@@ -27,7 +27,7 @@ These versions were tested together. No repository of Calada has a release yet, 
 | CloudNativePG | 1.31.0 |
 | FerrisKey | 0.12.1 |
 | granit | `b0bd179105fe2105d4c33b2c20f86bba97b69c2b` |
-| API | `45351ce6d8562e30606bc740b691156095c3e118` |
+| API | `5ecec5b1fabc5f31ea178c7eb53193ff015a1a87` |
 | Console | `5b5b06076cd695b0d4d0fa62c0bf26372d0d7c92` |
 
 ## 1. Settings
@@ -42,7 +42,10 @@ s3_endpoint=https://s3.example.org
 s3_region=us-east-1
 s3_bucket=calada-backups
 admin_email=platform@example.org
+authority=
 ```
+
+When the certificates come from a private authority, set `authority` to the path of its certificate, in PEM. Your workstation has to trust it too, or `curl` fails in step 4.
 
 On AWS, granit also needs a role: see [its backup settings](https://github.com/calada-cloud/granit#backups).
 
@@ -56,7 +59,7 @@ set -u
 cnpg=1.31.0
 ferriskey=0.12.1
 granit=b0bd179105fe2105d4c33b2c20f86bba97b69c2b
-api=45351ce6d8562e30606bc740b691156095c3e118
+api=5ecec5b1fabc5f31ea178c7eb53193ff015a1a87
 console=5b5b06076cd695b0d4d0fa62c0bf26372d0d7c92
 issuer=https://id.$domain/api/realms/calada
 apply() { kubectl create "$@" --dry-run=client -o yaml | kubectl apply -f -; }
@@ -190,7 +193,8 @@ People sign in to Calada with an account of the `calada` realm. Create one for e
 source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
 kubectl apply -f "$source/contract/postgres.yaml" -f "$source/contract/deleted-service.yaml"
 apply namespace granit
-apply -n granit configmap identity --from-literal "IDENTITY_ISSUER=$issuer"
+apply -n granit configmap identity --from-literal "IDENTITY_ISSUER=$issuer" \
+  ${authority:+--from-file "IDENTITY_CA=$authority"}
 apply -n granit configmap backup-storage --from-literal "BACKUP_ENDPOINT=$s3_endpoint" \
   --from-literal "BACKUP_BUCKET=$s3_bucket" --from-literal "BACKUP_REGION=$s3_region"
 apply -n granit secret generic backup-storage --from-literal "BACKUP_ACCESS_KEY_ID=$s3_key" \
@@ -212,7 +216,8 @@ read -rp 'Identifiers of the infra team: ' infra_team
 database=$(kubectl -n calada get secret calada-db-app -o 'jsonpath={.data.uri}' | base64 -d)
 apply -n calada secret generic calada-api --from-literal "DATABASE_URL=$database"
 apply -n calada configmap calada-api --from-literal "AUTH_ISSUER=$issuer" --from-literal AUTH_PSQL_CLIENT_ID=psql \
-  --from-literal "INFRA_TEAM=$infra_team" --from-literal "ALLOWED_ORIGINS=https://console.$domain"
+  --from-literal "INFRA_TEAM=$infra_team" --from-literal "ALLOWED_ORIGINS=https://console.$domain" \
+  ${authority:+--from-file "AUTH_CA=$authority"}
 curl -fsSL "https://raw.githubusercontent.com/calada-cloud/api/$api/deploy/calada-api.yaml" \
   | sed "s|calada-api:dev|ghcr.io/calada-cloud/api:$api|" | kubectl apply -f -
 kubectl -n calada rollout restart deploy/calada-api
