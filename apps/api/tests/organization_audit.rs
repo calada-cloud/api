@@ -14,11 +14,11 @@ async fn two_organizations(platform: &Platform) {
         {"id": "exemple", "name": "Exemple", "teams": [],
          "members": [{"id": "olivia", "name": "Olivia Roux", "role": "owner"}]},
         {"id": "autre", "name": "Société autre",
+         "quota": {"cpu": "2", "memory": "4Gi", "storage": "20Gi"},
          "members": [{"id": "otto", "name": "Otto Klein", "role": "owner"}],
          "teams": [{
             "id": "atelier", "name": "Atelier",
             "members": [{"id": "ines", "name": "Inès Morel", "role": "owner"}],
-            "quota": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"},
          }]},
     ]);
     support::import(&platform.pool, organizations).await;

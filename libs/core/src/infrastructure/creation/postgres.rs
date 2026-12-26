@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use calada_common::CoreError;
 use calada_macros::repository;
 use serde_json::Value;
@@ -63,7 +65,7 @@ impl TryFrom<CreationRow> for PendingCreation {
                 },
                 quota: total,
             }),
-            (None, None) => Subject::Project,
+            (None, None) => Subject::Project(total),
         };
         Ok(Self {
             id: row.id,
@@ -101,6 +103,40 @@ fn pending_database(
     })
 }
 
+impl PgCreationRepository<'_> {
+    async fn databases(
+        &mut self,
+        project: Option<&Identifier>,
+    ) -> Result<HashMap<Identifier, Vec<PendingDatabase>>, CoreError> {
+        let mut tx = self.tx.lock().await;
+        let rows = sqlx::query!(
+            r#"
+            SELECT action, project_id, service_name AS "service_name!", cpu_millicores, memory_mib,
+                   storage_mib
+            FROM provisioning.pending_creations
+            WHERE service_name IS NOT NULL AND ($1::text IS NULL OR project_id = $1)
+            "#,
+            project.map(Identifier::as_str),
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        let mut databases = HashMap::<_, Vec<_>>::new();
+        for row in rows {
+            let project = Identifier::try_from(row.project_id).map_err(invalid_row)?;
+            let total = Resources {
+                cpu_millicores: row.cpu_millicores,
+                memory_mib: row.memory_mib,
+                storage_mib: row.storage_mib,
+            };
+            let restored = row.action == AuditAction::ServiceRestore.as_str();
+            let database = pending_database(row.service_name, total, restored)?;
+            databases.entry(project).or_default().push(database);
+        }
+        Ok(databases)
+    }
+}
+
 impl CreationRepository for PgCreationRepository<'_> {
     async fn insert(&mut self, creation: &PendingCreation) -> Result<bool, CoreError> {
         let mut tx = self.tx.lock().await;
@@ -108,12 +144,12 @@ impl CreationRepository for PgCreationRepository<'_> {
         let action = creation.action();
         let team = &creation.team;
         let (database, founding) = match &creation.subject {
-            Subject::Project => (None, None),
+            Subject::Project(_) => (None, None),
             Subject::Team(founding) => (None, Some(founding)),
             Subject::Database(database) => (Some(database), None),
         };
         let total = match &creation.subject {
-            Subject::Project => Resources::default(),
+            Subject::Project(quota) => *quota,
             Subject::Team(founding) => founding.quota,
             Subject::Database(database) => database.total,
         };
@@ -193,34 +229,16 @@ impl CreationRepository for PgCreationRepository<'_> {
 
     async fn databases_of(
         &mut self,
-        team: &Identifier,
-    ) -> Result<Vec<(Identifier, PendingDatabase)>, CoreError> {
-        let mut tx = self.tx.lock().await;
-        sqlx::query!(
-            r#"
-            SELECT action, project_id, service_name AS "service_name!", cpu_millicores, memory_mib,
-                   storage_mib
-            FROM provisioning.pending_creations
-            WHERE team_id = $1 AND service_name IS NOT NULL
-            "#,
-            team.as_str(),
-        )
-        .fetch_all(&mut ***tx)
-        .await
-        .map_err(map_sqlx_error)?
-        .into_iter()
-        .map(|row| {
-            let project = Identifier::try_from(row.project_id).map_err(invalid_row)?;
-            let total = Resources {
-                cpu_millicores: row.cpu_millicores,
-                memory_mib: row.memory_mib,
-                storage_mib: row.storage_mib,
-            };
-            let restored = row.action == AuditAction::ServiceRestore.as_str();
-            let database = pending_database(row.service_name, total, restored)?;
-            Ok((project, database))
-        })
-        .collect()
+        project: &Identifier,
+    ) -> Result<Vec<PendingDatabase>, CoreError> {
+        let mut found = self.databases(Some(project)).await?;
+        Ok(found.remove(project).unwrap_or_default())
+    }
+
+    async fn every_database(
+        &mut self,
+    ) -> Result<HashMap<Identifier, Vec<PendingDatabase>>, CoreError> {
+        self.databases(None).await
     }
 
     async fn abandoned(&mut self) -> Result<Vec<PendingCreation>, CoreError> {

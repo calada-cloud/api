@@ -36,6 +36,7 @@ async fn add_project(platform: &Platform, who: &str, team: &str, name: &str) {
     let project = json!({"team": team, "name": name});
     let (status, _) = platform.post(who, "/projects", project).await;
     assert_eq!(status, StatusCode::CREATED);
+    platform.enlarge(&name.to_lowercase()).await;
 }
 
 async fn service_entries(platform: &Platform) -> Vec<Value> {
@@ -233,7 +234,7 @@ async fn a_database_made_with_kubectl_is_listed_and_counted() {
 async fn simultaneous_creations_never_exceed_the_quota() {
     with_boutique(async |platform| {
         add_project(&platform, "karim", "produit-web", "Atelier").await;
-        // The quota has 32Gi: room for 4 databases of 8Gi, whatever their project.
+        // Each project has 32Gi: room for 4 databases of 8Gi.
         let requests = (0..16).map(|number| {
             let project = ["boutique", "atelier"][number % 2];
             let who = ["karim", "lea", "marc"][number % 3];
@@ -246,13 +247,18 @@ async fn simultaneous_creations_never_exceed_the_quota() {
         });
         let answers = join_all(requests).await;
         let count = |code| answers.iter().filter(|(status, _)| *status == code).count();
-        assert_eq!(count(StatusCode::CREATED), 4);
-        assert_eq!(count(StatusCode::CONFLICT), 12);
-        assert_eq!(platform.cluster.postgreses(), 4);
+        assert_eq!(count(StatusCode::CREATED), 8);
+        assert_eq!(count(StatusCode::CONFLICT), 8);
+        for project in ["boutique", "atelier"] {
+            let (_, quota) = platform
+                .get("lea", &format!("/projects/{project}/quota"))
+                .await;
+            assert_eq!(quota["used"]["memory"], "32Gi", "{project}");
+        }
 
         let entries = service_entries(&platform).await;
         let refused = entries.iter().filter(|entry| entry["outcome"] == "refused");
-        assert_eq!((entries.len(), refused.count()), (16, 12));
+        assert_eq!((entries.len(), refused.count()), (16, 8));
         assert_eq!(platform.pending().await, 0);
     })
     .await;

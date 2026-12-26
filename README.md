@@ -56,7 +56,9 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 
 Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
 
-An organization has a quota, that its teams share. The file can give it: a quota under the sum of the quotas of its teams in the file refuses the whole file. Without it, the current quota stays, raised to the sum of the quotas of the teams when it is lower.
+An organization has a quota, that its projects share. The file can give it: a quota under the sum of the quotas of its projects refuses the whole file. Without it, the current quota stays, raised to the sum of the quotas of the projects when it is lower. An organization that never had one is at zero, and nobody can create a project in it.
+
+The file can also give a quota and a maximum to the projects of a team. An import does not create a project: one that the team does not have refuses the whole file.
 
 An organization can list its members, each `owner` or `member`. The members of its teams are members of the organization: an import gives them the role `member` and never lowers a role that they have.
 
@@ -64,11 +66,13 @@ Through the API, the owners of a team or of its organization change the members 
 
 The infra team creates and deletes organizations through the API. A new one has no team, no member and a quota of zero. Its owners, and the infra team, rename it, create its teams and delete them.
 
-A team is created with its owner and its first project. It starts with a quota of 2 CPU, 4Gi of memory and 20Gi of storage, that `--new-team-cpu`, `--new-team-memory` and `--new-team-storage` of `calada-api serve` change (`NEW_TEAM_CPU`, `NEW_TEAM_MEMORY`, `NEW_TEAM_STORAGE`). Only a team without a service, deleted or not, is deleted, and only an organization without a team.
+A team is created with its owner and its first project. Only a team without a service, deleted or not, is deleted, and only an organization without a team.
+
+A project starts with a quota of 2 CPU, 4Gi of memory and 20Gi of storage, that `--new-project-cpu`, `--new-project-memory` and `--new-project-storage` of `calada-api serve` change (`NEW_PROJECT_CPU`, `NEW_PROJECT_MEMORY`, `NEW_PROJECT_STORAGE`). It is refused when its organization has not enough left. A service only uses the quota of its own project.
 
 An identifier is never given twice: `directory.used_identifiers` keeps those of what was deleted or renamed, and a new "Boutique" then becomes `boutique-2`. An import is not held to this: a file that names something deleted creates it again with the same identifier, and its old audit entries show again to the owners of its organization.
 
-The infra team changes the quota of an organization through the API. The quotas of all the organizations together cannot grow above what the online nodes offer (`status.allocatable`). The owners of an organization, and the infra team, change the quotas and the rules of its teams: the quotas of the teams together cannot grow above the quota of the organization. For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
+The infra team changes the quota of an organization through the API. The quotas of all the organizations together cannot grow above what the online nodes offer (`status.allocatable`). The owners of an organization, and the infra team, change the quotas and the rules of its projects: the quotas of the projects together cannot grow above the quota of the organization. For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
 
 ## Platform
 
@@ -76,7 +80,7 @@ The infra team sees each node with what it offers, and what the pods of the proj
 
 At 00:00 UTC, `calada-api serve` records the memory that all the databases reserve, and keeps 30 days. If it is stopped at midnight, or Kubernetes does not answer in the next five minutes, the day is missing.
 
-`contract/calada.yaml` is a copy of the contract. The tests compare every answer of the API with it.
+`contract/calada.yaml` is a copy of the contract, without the changes that the API does not follow yet. The tests compare every answer of the API with it.
 
 ## Projects
 
@@ -99,9 +103,9 @@ Outside of a cluster, `KUBE_CONTEXT` is required: the API never uses the current
 
 A database is a `Postgres` resource in the namespace of its project. [granit](https://github.com/calada-cloud/granit) makes it run; without granit, a database stays `starting` or `unknown`. A `Postgres` applied with `kubectl` is listed and counted like the others, with `createdBy: null`.
 
-The API sums what the databases of a team ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the team while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
+The API sums what the databases of a project ask for, copies included, and adds the creations in flight. It holds a lock on the quota of the project while it does so: two creations cannot take the same room. When Kubernetes does not answer, nothing is created. The quota does not stop someone who uses `kubectl`.
 
-A change checks only what it adds: lowering a database is never refused, even in a team that is over its quota. Deleting a database deletes the `Postgres` resource. granit keeps its data during `retainDays`, as a `DeletedService` resource. Until the data is erased, the deleted database counts against the quota, keeps its name, and can be recovered.
+A change checks only what it adds: lowering a database is never refused, even in a project that is over its quota. Deleting a database deletes the `Postgres` resource. granit keeps its data during `retainDays`, as a `DeletedService` resource. Until the data is erased, the deleted database counts against the quota, keeps its name, and can be recovered.
 
 An access is one line of `spec.access` on the `Postgres` resource. It works once `access.state` is `confirmed`. For that, granit needs its [`identity` settings](https://github.com/calada-cloud/granit#access-by-identity), and the database has to run PostgreSQL 18: PostgreSQL 17 has no access by identity.
 

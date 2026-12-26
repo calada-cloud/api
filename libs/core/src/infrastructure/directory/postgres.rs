@@ -6,7 +6,7 @@ use calada_macros::repository;
 use crate::{
     domain::{
         directory::{
-            DirectoryOrganization, DirectoryTeam,
+            DirectoryOrganization, DirectoryProject, DirectoryTeam,
             ports::{DirectoryRepository, IdentifierRepository},
         },
         identifier::{Identified, Identifier, Identifiers},
@@ -96,7 +96,8 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
                        COALESCE(SUM(l.memory_mib), 0)::bigint AS memory_mib,
                        COALESCE(SUM(l.storage_mib), 0)::bigint AS storage_mib
                 FROM quotas.limits l
-                JOIN directory.teams t ON t.id = l.team_id
+                JOIN directory.projects p ON p.id = l.project_id
+                JOIN directory.teams t ON t.id = p.team_id
                 WHERE t.organization_id = $1
             ) AS given
             WHERE o.organization_id = $1
@@ -116,7 +117,7 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
             return Ok(());
         }
         let organization = &entry.organization.id;
-        let problem = format!("The quota of {organization} is under what its teams received.");
+        let problem = format!("The quota of {organization} is under what its projects received.");
         Err(CoreError::invalid("organizations", problem))
     }
 
@@ -191,38 +192,60 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .await
         .map_err(map_sqlx_error)?;
 
-        sqlx::query!(
+        drop(tx);
+        for project in &entry.projects {
+            self.save_project(&entry.team.id, project).await?;
+        }
+        Ok(())
+    }
+}
+
+impl PgDirectoryRepository<'_> {
+    async fn save_project(
+        &mut self,
+        team: &Identifier,
+        project: &DirectoryProject,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        let saved = sqlx::query!(
             r#"
-            INSERT INTO quotas.limits (team_id, cpu_millicores, memory_mib, storage_mib)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (team_id) DO UPDATE SET cpu_millicores = excluded.cpu_millicores,
+            INSERT INTO quotas.limits (project_id, cpu_millicores, memory_mib, storage_mib)
+            SELECT id, $3, $4, $5 FROM directory.projects WHERE id = $1 AND team_id = $2
+            ON CONFLICT (project_id) DO UPDATE SET cpu_millicores = excluded.cpu_millicores,
                 memory_mib = excluded.memory_mib, storage_mib = excluded.storage_mib
             "#,
-            team,
-            entry.quota.cpu_millicores,
-            entry.quota.memory_mib,
-            entry.quota.storage_mib,
+            project.id.as_str(),
+            team.as_str(),
+            project.quota.cpu_millicores,
+            project.quota.memory_mib,
+            project.quota.storage_mib,
         )
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
-        if let Some((resource, amount)) = entry.database_maximum {
-            sqlx::query!(
-                r#"
-                INSERT INTO quotas.rules (team_id, service_kind, mode, maximum_resource, maximum_amount)
-                VALUES ($1, 'database', 'limited', $2, $3)
-                ON CONFLICT (team_id, service_kind) DO UPDATE SET mode = excluded.mode,
-                    maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
-                "#,
-                team,
-                resource.as_str(),
-                amount,
-            )
-            .execute(&mut ***tx)
-            .await
-            .map_err(map_sqlx_error)?;
+        if saved.rows_affected() == 0 {
+            let id = &project.id;
+            let problem = format!("The team {team} has no project {id}. Create it first.");
+            return Err(CoreError::invalid("organizations", problem));
         }
-        Ok(())
+        let Some((resource, amount)) = project.database_maximum else {
+            return Ok(());
+        };
+        sqlx::query!(
+            r#"
+            INSERT INTO quotas.rules (project_id, service_kind, mode, maximum_resource, maximum_amount)
+            VALUES ($1, 'database', 'limited', $2, $3)
+            ON CONFLICT (project_id, service_kind) DO UPDATE SET mode = excluded.mode,
+                maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
+            "#,
+            project.id.as_str(),
+            resource.as_str(),
+            amount,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
     }
 }
 

@@ -8,8 +8,9 @@ organizations:
     # Optional: owner or member. The members of its teams are members of the organization.
     members:
       - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
-    # Optional: what the teams share. It cannot be under the sum of their quotas. Without it, the current
-    # one stays, raised to that sum when it is lower.
+    # Optional: what the projects share. It cannot be under the sum of their quotas. Without it, the
+    # current one stays, raised to that sum when it is lower. A new organization starts at zero, and
+    # then nobody can create a project in it.
     quota: {cpu: '32', memory: 128Gi, storage: 2Ti}
     teams:
       - id: produit-web
@@ -18,12 +19,15 @@ organizations:
           - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
           - {id: 00000000-0000-0000-0000-000000000002, name: Léa Martin, role: developer}
           - {id: 00000000-0000-0000-0000-000000000003, name: Paul Girard, role: viewer}
-        quota: {cpu: '16', memory: 32Gi, storage: 500Gi}
-        # The most one database can use, all copies included. Optional: one of cpu, memory, storage.
-        maximum:
-          database: {memory: 16Gi}
+        # Optional: the projects of the team that already exist, with their quota. An import does not
+        # create a project. The maximum is the most one database can use, all copies included.
+        # Optional: one of cpu, memory, storage.
+        # projects:
+        #   - id: boutique
+        #     quota: {cpu: '16', memory: 32Gi, storage: 500Gi}
+        #     maximum:
+        #       database: {memory: 16Gi}
       - id: donnees
         name: Données
         members:
           - {id: 00000000-0000-0000-0000-000000000004, name: Samira Benali, role: owner}
-        quota: {cpu: '8', memory: 64Gi, storage: 1Ti}

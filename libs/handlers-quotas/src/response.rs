@@ -1,5 +1,5 @@
 use calada_core::domain::{
-    quota::{OrganizationQuota, Rule, TeamQuota},
+    quota::{OrganizationQuota, ProjectQuota, Rule},
     resources::ResourceKind,
 };
 use calada_handlers::resources::ResourcesResponse;
@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = Quota)]
 pub struct QuotaResponse {
-    team: QuotaTeamResponse,
+    project: QuotaProjectResponse,
     limit: ResourcesResponse,
     /// The sum of the consumers
     used: ResourcesResponse,
@@ -17,8 +17,8 @@ pub struct QuotaResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = TeamRef)]
-pub struct QuotaTeamResponse {
+#[schema(as = ProjectRef)]
+pub struct QuotaProjectResponse {
     id: String,
     name: String,
 }
@@ -26,7 +26,6 @@ pub struct QuotaTeamResponse {
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = Consumer)]
 pub struct ConsumerResponse {
-    project: String,
     kind: &'static str,
     name: String,
     deleted: bool,
@@ -58,7 +57,7 @@ pub struct OrganizationQuotaResponse {
     organization: QuotaOrganizationResponse,
     limit: ResourcesResponse,
     given: ResourcesResponse,
-    teams: Vec<TeamShareResponse>,
+    projects: Vec<ProjectShareResponse>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -69,9 +68,9 @@ pub struct QuotaOrganizationResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = TeamShare)]
-pub struct TeamShareResponse {
-    team: QuotaTeamResponse,
+#[schema(as = ProjectShare)]
+pub struct ProjectShareResponse {
+    project: QuotaProjectResponse,
     limit: ResourcesResponse,
     used: ResourcesResponse,
     services: usize,
@@ -80,38 +79,37 @@ pub struct TeamShareResponse {
 impl From<OrganizationQuota> for OrganizationQuotaResponse {
     fn from(quota: OrganizationQuota) -> Self {
         Self {
-            given: quota.given().into(),
+            given: quota.given.into(),
             limit: quota.limit.into(),
             organization: QuotaOrganizationResponse {
                 id: quota.organization.id.to_string(),
                 name: quota.organization.name,
             },
-            teams: quota.teams.into_iter().map(Into::into).collect(),
+            projects: quota.projects.into_iter().map(Into::into).collect(),
         }
     }
 }
 
-impl From<TeamQuota> for TeamShareResponse {
-    fn from(quota: TeamQuota) -> Self {
+impl From<ProjectQuota> for ProjectShareResponse {
+    fn from(quota: ProjectQuota) -> Self {
         Self {
             used: quota.usage.total().into(),
             services: quota.usage.existing(),
             limit: quota.limit.into(),
-            team: QuotaTeamResponse {
-                id: quota.team.id.to_string(),
-                name: quota.team.name,
+            project: QuotaProjectResponse {
+                id: quota.project.id.to_string(),
+                name: quota.project.name,
             },
         }
     }
 }
 
-impl From<TeamQuota> for QuotaResponse {
-    fn from(quota: TeamQuota) -> Self {
+impl From<ProjectQuota> for QuotaResponse {
+    fn from(quota: ProjectQuota) -> Self {
         let consumers = quota.usage.consumers().into_iter();
         Self {
             consumers: consumers
                 .map(|consumer| ConsumerResponse {
-                    project: consumer.project.to_string(),
                     kind: "database",
                     name: consumer.name.to_owned(),
                     deleted: consumer.deleted,
@@ -120,9 +118,9 @@ impl From<TeamQuota> for QuotaResponse {
                 .collect(),
             used: quota.usage.total().into(),
             limit: quota.limit.into(),
-            team: QuotaTeamResponse {
-                id: quota.team.id.to_string(),
-                name: quota.team.name,
+            project: QuotaProjectResponse {
+                id: quota.project.id.to_string(),
+                name: quota.project.name,
             },
         }
     }

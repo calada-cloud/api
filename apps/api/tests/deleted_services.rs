@@ -11,7 +11,7 @@ const SERVICES: &str = "/projects/boutique/services";
 const DATABASE: &str = "/projects/boutique/services/stats-db";
 const DELETED: &str = "/projects/boutique/deleted-services";
 const RECOVER: &str = "/projects/boutique/deleted-services/stats-db/recover";
-const QUOTA: &str = "/teams/produit-web/quota";
+const QUOTA: &str = "/projects/boutique/quota";
 const DELETED_AT: &str = "2026-12-26T10:00:00Z";
 
 fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
@@ -42,6 +42,7 @@ async fn with_boutique(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
         let project = json!({"team": "produit-web", "name": "Boutique"});
         platform.post("karim", "/projects", project).await;
+        platform.enlarge("boutique").await;
         test(platform).await;
     })
     .await;
@@ -80,7 +81,7 @@ async fn quota(platform: &Platform) -> Value {
 
 fn consumer(deleted: bool) -> Value {
     json!({
-        "project": "boutique", "kind": "database", "name": "stats-db",
+        "kind": "database", "name": "stats-db",
         "deleted": deleted, "resources": resources("4", "8Gi", "100Gi"),
     })
 }
@@ -114,12 +115,12 @@ async fn a_deleted_database_still_counts_until_it_is_erased() {
         assert_eq!(counted["used"], resources("4", "8Gi", "100Gi"));
         assert_eq!(counted["consumers"], json!([consumer(true)]));
         let (_, everyone) = platform.get("marc", "/quotas").await;
-        let of_the_team = |quota: &&Value| quota["team"]["id"] == "produit-web";
+        let of_boutique = |quota: &&Value| quota["project"]["id"] == "boutique";
         let listed = everyone["items"]
             .as_array()
             .unwrap()
             .iter()
-            .find(of_the_team);
+            .find(of_boutique);
         assert_eq!(listed, Some(&counted));
 
         platform.cluster.erase("boutique", "stats-db");

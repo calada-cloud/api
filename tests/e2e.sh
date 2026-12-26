@@ -137,9 +137,13 @@ same "its namespace has the label of Calada" boutique-ete \
 services=/projects/boutique-ete/services
 created=$(call "$lea" $services "$(database boutique-db 250m 512Mi)")
 same "Léa creates a database" "201 starting" "$(status "$created") $(body "$created" .availability)"
-refused=$(call "$lea" $services "$(database stock-db 16 1Gi)")
+refused=$(call "$lea" $services "$(database stock-db 2 1Gi)")
 same "a database over the quota is refused" "409 quota_exceeded 250m" \
   "$(status "$refused") $(body "$refused" '.code + " " + .details.quota.missing.cpu')"
+larger='{"limit": {"cpu": "4", "memory": "8Gi", "storage": "40Gi"}}'
+answer=$(call "$karim" /projects/boutique-ete/quota "$larger" PUT)
+same "Karim gives the project a larger quota" "200 4 250m" \
+  "$(status "$answer") $(body "$answer" '.limit.cpu + " " + .used.cpu')"
 same "another team does not see the project" 404 "$(status "$(call "$samira" $services)")"
 audit="select string_agg(concat_ws(' ', service_name, outcome, error->>'code'), ', ' order by at)
   from audit.entries where action = 'service.create'"

@@ -19,6 +19,7 @@ async fn with_boutique(test: impl AsyncFnOnce(Platform)) {
         let project = json!({"team": "produit-web", "name": "Boutique"});
         let (status, _) = platform.post("karim", "/projects", project).await;
         assert_eq!(status, StatusCode::CREATED);
+        platform.enlarge("boutique").await;
         test(platform).await;
     })
     .await;

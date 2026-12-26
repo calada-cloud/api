@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use calada_common::CoreError;
 use uuid::Uuid;
 
@@ -26,11 +28,16 @@ pub trait CreationRepository: Send {
         organization: &Identifier,
     ) -> impl Future<Output = Result<bool, CoreError>> + Send;
 
-    /// The databases of the team that are being created, with their project.
+    /// The databases of the project that are being created.
     fn databases_of(
         &mut self,
-        team: &Identifier,
-    ) -> impl Future<Output = Result<Vec<(Identifier, PendingDatabase)>, CoreError>> + Send;
+        project: &Identifier,
+    ) -> impl Future<Output = Result<Vec<PendingDatabase>, CoreError>> + Send;
+
+    /// Every database that is being created, by project.
+    fn every_database(
+        &mut self,
+    ) -> impl Future<Output = Result<HashMap<Identifier, Vec<PendingDatabase>>, CoreError>> + Send;
 
     /// Those old enough for Kubernetes to have given up on them.
     fn abandoned(&mut self)

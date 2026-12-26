@@ -7,8 +7,8 @@ use calada_core::testing::Failure;
 use serde_json::{Value, json};
 use support::{Platform, with_platform};
 
-const QUOTA: &str = "/teams/produit-web/quota";
-const RULE: &str = "/teams/produit-web/rules/database";
+const QUOTA: &str = "/projects/boutique/quota";
+const RULE: &str = "/projects/boutique/rules/database";
 
 fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
     json!({"cpu": cpu, "memory": memory, "storage": storage})
@@ -18,8 +18,8 @@ fn limit(cpu: &str, memory: &str, storage: &str) -> Value {
     json!({ "limit": resources(cpu, memory, storage) })
 }
 
-/// Karim's team, with 16 cores, 32Gi and 500Gi, uses 4 cores, 16Gi and 100Gi in 2 copies.
-/// The organization has 32 cores, 128Gi and 2Ti, of which the other team has 8 cores, 64Gi and 1Ti.
+/// Boutique, with 16 cores, 32Gi and 500Gi, uses 4 cores, 16Gi and 100Gi in 2 copies.
+/// The organization has 32 cores, 128Gi and 2Ti, of which the other project has 8 cores, 64Gi and 1Ti.
 async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
         platform
@@ -28,8 +28,7 @@ async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
         platform
             .cluster
             .set_node("lame-2", false, "32", "128Gi", "2Ti");
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_projects().await;
         let (status, _) = create(&platform, "boutique-db", "2", "8Gi", "50Gi", 2).await;
         assert_eq!(status, StatusCode::CREATED);
         test(platform).await;
@@ -68,11 +67,11 @@ async fn a_quota_says_what_is_used_and_where() {
             assert_eq!(
                 quota,
                 json!({
-                    "team": {"id": "produit-web", "name": "Produit web"},
+                    "project": {"id": "boutique", "name": "Boutique"},
                     "limit": resources("16", "32Gi", "500Gi"),
                     "used": resources("4", "16Gi", "100Gi"),
                     "consumers": [{
-                        "project": "boutique", "kind": "database", "name": "boutique-db",
+                        "kind": "database", "name": "boutique-db",
                         "deleted": false, "resources": resources("4", "16Gi", "100Gi"),
                     }],
                 })
@@ -81,9 +80,9 @@ async fn a_quota_says_what_is_used_and_where() {
         let (_, everyone) = platform.get("marc", "/quotas").await;
         let items = everyone["items"].as_array().unwrap();
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0]["team"]["id"], "donnees");
-        assert_eq!(items[0]["used"], resources("0", "0", "0"));
-        assert_eq!(items[1], platform.get("paul", QUOTA).await.1);
+        assert_eq!(items[0], platform.get("paul", QUOTA).await.1);
+        assert_eq!(items[1]["project"]["id"], "statistiques");
+        assert_eq!(items[1]["used"], resources("0", "0", "0"));
 
         assert_eq!(
             platform.get("karim", "/quotas").await.0,
@@ -91,9 +90,9 @@ async fn a_quota_says_what_is_used_and_where() {
         );
         for path in [
             QUOTA,
-            "/teams/produit-web/rules",
-            "/teams/nobody/quota",
-            "/teams/No!/rules",
+            "/projects/boutique/rules",
+            "/projects/nothing/quota",
+            "/projects/No!/rules",
         ] {
             assert_eq!(
                 platform.get("samira", path).await.0,
@@ -164,7 +163,7 @@ async fn a_limit_stays_between_the_usage_and_the_capacity() {
         );
         assert_eq!(
             (&entries[0]["project"], &entries[0]["team"]),
-            (&Value::Null, &json!("produit-web"))
+            (&json!("boutique"), &Value::Null)
         );
         assert_eq!(
             entries[0]["changes"],
@@ -180,7 +179,7 @@ async fn a_limit_stays_between_the_usage_and_the_capacity() {
 #[tokio::test]
 async fn a_resource_that_stays_the_same_is_never_refused() {
     with_a_database(async |platform| {
-        sqlx::query("UPDATE quotas.limits SET memory_mib = 1024 WHERE team_id = 'produit-web'")
+        sqlx::query("UPDATE quotas.limits SET memory_mib = 1024 WHERE project_id = 'boutique'")
             .execute(&platform.pool)
             .await
             .unwrap();
@@ -206,12 +205,16 @@ async fn a_resource_that_stays_the_same_is_never_refused() {
 }
 
 #[tokio::test]
-async fn two_teams_are_not_given_the_same_memory() {
+async fn two_projects_are_not_given_the_same_memory() {
     with_a_database(async |platform| {
         // 32Gi are left.
         let (one, other) = tokio::join!(
             platform.put("marc", QUOTA, limit("16", "56Gi", "500Gi")),
-            platform.put("marc", "/teams/donnees/quota", limit("8", "88Gi", "1Ti")),
+            platform.put(
+                "marc",
+                "/projects/statistiques/quota",
+                limit("8", "88Gi", "1Ti")
+            ),
         );
         let mut answers = [one.0, other.0];
         answers.sort();
@@ -221,7 +224,7 @@ async fn two_teams_are_not_given_the_same_memory() {
 }
 
 #[tokio::test]
-async fn a_member_of_a_team_changes_neither_quotas_nor_rules() {
+async fn a_member_of_a_project_changes_neither_quotas_nor_rules() {
     with_a_database(async |platform| {
         for (who, expected) in [
             ("karim", StatusCode::FORBIDDEN),
@@ -253,11 +256,11 @@ async fn a_member_of_a_team_changes_neither_quotas_nor_rules() {
 #[tokio::test]
 async fn a_rule_applies_to_what_is_created_next() {
     with_a_database(async |platform| {
-        let rules = "/teams/produit-web/rules";
+        let rules = "/projects/boutique/rules";
         let rule = |mode: &str, maximum: Value| json!({"kind": "database", "mode": mode, "maximum": maximum});
         let (_, before) = platform.get("paul", rules).await;
         assert_eq!(before, json!({"items": [rule("limited", json!({"memory": "16Gi"}))]}));
-        let (_, default) = platform.get("samira", "/teams/donnees/rules").await;
+        let (_, default) = platform.get("samira", "/projects/statistiques/rules").await;
         assert_eq!(default, json!({"items": [rule("free", json!({"memory": "16Gi"}))]}));
 
         let change = json!({"mode": "limited", "maximum": {"memory": "4Gi"}});
@@ -318,7 +321,7 @@ async fn a_malformed_quota_or_rule_is_refused() {
                 "/maximum",
             ),
             (
-                "/teams/produit-web/rules/cache",
+                "/projects/boutique/rules/cache",
                 json!({"mode": "free"}),
                 "kind",
             ),
@@ -327,6 +330,93 @@ async fn a_malformed_quota_or_rule_is_refused() {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(answer["details"]["fields"][0]["path"], path, "{body}");
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_team_has_neither_a_quota_nor_rules() {
+    with_a_database(async |platform| {
+        for path in ["/teams/produit-web/quota", "/teams/produit-web/rules"] {
+            let (status, body) = platform.get_unknown("marc", path).await;
+            assert_eq!(
+                (status, &body["code"]),
+                (StatusCode::NOT_FOUND, &json!("not_found")),
+                "{path}"
+            );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_project_does_not_use_what_another_one_of_its_team_has_left() {
+    with_a_database(async |platform| {
+        let project = json!({"team": "produit-web", "name": "Atelier"});
+        let (status, _) = platform.post("karim", "/projects", project).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let request = json!({
+            "kind": "database", "name": "atelier-db", "version": "18", "copies": 1,
+            "resources": resources("3", "1Gi", "1Gi"),
+        });
+        let services = "/projects/atelier/services";
+        let (status, body) = platform.post("lea", services, request).await;
+        assert_eq!(
+            (status, &body["code"]),
+            (StatusCode::CONFLICT, &json!("quota_exceeded"))
+        );
+        assert_eq!(
+            body["message"],
+            "The quota of the project Atelier lacks 1 of cpu."
+        );
+        let (status, _) = create(&platform, "stats-db", "3", "1Gi", "1Gi", 1).await;
+        assert_eq!(status, StatusCode::CREATED);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_migration_shares_the_quota_of_a_team_between_its_projects() {
+    with_a_database(async |platform| {
+        let project = json!({"team": "produit-web", "name": "Atelier"});
+        platform.post("karim", "/projects", project).await;
+        let spec = json!({"version": "18", "resources": resources("6", "2Gi", "10Gi")});
+        platform.cluster.add_postgres("atelier", "atelier-db", spec);
+        let running = platform.cluster.postgres("atelier", "atelier-db");
+
+        let migrator = sqlx::migrate!("../../migrations");
+        migrator.undo(&platform.pool, 20261226000006).await.unwrap();
+        for sql in [
+            "INSERT INTO directory.teams (id, organization_id, name) VALUES ('vide', 'exemple', 'Vide')",
+            "INSERT INTO quotas.limits VALUES ('vide', 1000, 1024, 1024)",
+            "UPDATE quotas.limits SET cpu_millicores = 11001, memory_mib = 32769, storage_mib = 512000
+             WHERE team_id = 'produit-web'",
+        ] {
+            sqlx::query(sql).execute(&platform.pool).await.unwrap();
+        }
+        migrator.run(&platform.pool).await.unwrap();
+
+        let limits = "SELECT string_agg(concat_ws(' ', project_id, cpu_millicores, memory_mib,
+                          storage_mib), ', ' ORDER BY project_id) FROM quotas.limits";
+        assert_eq!(
+            platform.text(limits).await,
+            "atelier 5500 16384 256000, boutique 5501 16385 256000, statistiques 8000 65536 1048576"
+        );
+        let rules = "SELECT string_agg(concat_ws(' ', project_id, mode, maximum_resource,
+                         maximum_amount), ', ' ORDER BY project_id) FROM quotas.rules";
+        assert_eq!(
+            platform.text(rules).await,
+            "atelier limited memory 16384, boutique limited memory 16384"
+        );
+
+        assert_eq!(platform.cluster.postgres("atelier", "atelier-db"), running);
+        let (_, boutique) = platform.get("paul", QUOTA).await;
+        assert_eq!(boutique["used"], resources("4", "16Gi", "100Gi"));
+        let (_, atelier) = platform.get("paul", "/projects/atelier/quota").await;
+        assert_eq!(atelier["used"], resources("6", "2Gi", "10Gi"));
+        let lower = json!({"resources": resources("5", "2Gi", "10Gi")});
+        let database = "/projects/atelier/services/atelier-db";
+        assert_eq!(platform.patch("lea", database, lower).await.0, StatusCode::OK);
     })
     .await;
 }

@@ -17,7 +17,7 @@ pub struct QuotasPath;
     tag = crate::TAG,
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The quota of every team, sorted by team name", body = Items<QuotaResponse>),
+        (status = 200, description = "The quota of every project, sorted by project name", body = Items<QuotaResponse>),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only the infra team sees every quota", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),

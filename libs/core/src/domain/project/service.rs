@@ -12,7 +12,8 @@ use crate::domain::{
     identifier::{DisplayName, Identified, Identifier, Identifiers},
     organization::ports::OrganizationRepository,
     person::Caller,
-    quota::ports::QuotaRepository,
+    quota::{check_growth, ports::QuotaRepository},
+    resources::Resources,
     service,
     team::{Access, Role, may_create_projects, ports::TeamRepository, service::join_organization},
 };
@@ -22,21 +23,24 @@ pub struct ReservedProject {
     pub role: Option<Role>,
 }
 
-pub struct ProjectService<T, C, I, A> {
+pub struct ProjectService<T, Q, C, I, A> {
     pub teams: T,
+    pub quotas: Q,
     pub creations: C,
     pub identifiers: I,
     pub audit: A,
+    pub quota: Resources,
 }
 
-impl<T, C, I, A> ProjectService<T, C, I, A>
+impl<T, Q, C, I, A> ProjectService<T, Q, C, I, A>
 where
     T: TeamRepository,
+    Q: QuotaRepository,
     C: CreationRepository,
     I: IdentifierRepository,
     A: AuditRepository,
 {
-    /// Decides, and reserves the name. A refusal is written to the audit log in the same transaction.
+    /// Decides, and reserves the name and the quota. A refusal is written to the audit log in the same transaction.
     pub async fn reserve(
         mut self,
         caller: &Caller,
@@ -58,10 +62,10 @@ where
                 id: command.name.identifier().clone(),
                 name: command.name.as_str().to_owned(),
             },
-            subject: Subject::Project,
+            subject: Subject::Project(self.quota),
         };
         let refusal = match may_create_projects(caller, role) {
-            Access::Granted => self.reserve_name(&mut creation, &command.name).await?,
+            Access::Granted => self.hold(&mut creation, &command.name).await?,
             Access::Forbidden => Some(CoreError::Forbidden),
             Access::Hidden => Some(CoreError::Hidden),
         };
@@ -73,11 +77,13 @@ where
         Ok(Decision::Refused(refusal))
     }
 
-    async fn reserve_name(
+    async fn hold(
         &mut self,
         creation: &mut PendingCreation,
         name: &DisplayName,
     ) -> Result<Option<CoreError>, CoreError> {
+        let organization = &creation.team.organization;
+        let shared = self.quotas.lock_organization(&organization.id).await?;
         let identifiers = self
             .identifiers
             .lock_identifiers(Identified::Project)
@@ -86,6 +92,11 @@ where
             Ok(project) => project,
             Err(refusal) => return Ok(Some(refusal)),
         };
+        let given = self.quotas.given(&organization.id).await?;
+        let holder = format!("The organization {}", organization.name);
+        if let Err(refusal) = check_growth(self.quota, shared.minus(given), &holder) {
+            return Ok(Some(refusal));
+        }
         if !self.creations.insert(creation).await? {
             return Ok(Some(name_taken(&creation.project.id)));
         }
@@ -135,7 +146,7 @@ where
             CreationOutcome::Created(()) => (AuditOutcome::Allowed, Decision::Allowed(())),
             CreationOutcome::Taken => {
                 let taken = match &creation.subject {
-                    Subject::Project | Subject::Team(_) => name_taken(&creation.project.id),
+                    Subject::Project(_) | Subject::Team(_) => name_taken(&creation.project.id),
                     Subject::Database(database) => service::name_taken(&database.name),
                 };
                 (
@@ -163,7 +174,7 @@ where
 
     async fn write(&mut self, creation: &PendingCreation) -> Result<(), CoreError> {
         match &creation.subject {
-            Subject::Project => self.projects.insert(creation).await,
+            Subject::Project(quota) => self.open(creation, *quota).await,
             Subject::Team(founding) => self.found(creation, founding).await,
             Subject::Database(_) => Ok(()),
         }
@@ -184,8 +195,16 @@ where
         };
         join_organization(&mut self.organizations, &mut self.audit, change).await?;
         self.teams.set_member(&team.id, owner, Role::Owner).await?;
-        self.quotas.set_limit(&team.id, founding.quota).await?;
-        self.projects.insert(creation).await
+        self.open(creation, founding.quota).await
+    }
+
+    async fn open(
+        &mut self,
+        creation: &PendingCreation,
+        quota: Resources,
+    ) -> Result<(), CoreError> {
+        self.projects.insert(creation).await?;
+        self.quotas.set_limit(&creation.project.id, quota).await
     }
 }
 

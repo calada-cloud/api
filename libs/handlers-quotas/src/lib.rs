@@ -19,9 +19,9 @@ pub const TAG: &str = "quotas";
 pub const RULES_TAG: &str = "rules";
 
 #[derive(TypedPath, Deserialize)]
-#[typed_path("/teams/{team}/quota", rejection(ApiError))]
+#[typed_path("/projects/{project}/quota", rejection(ApiError))]
 pub struct QuotaPath {
-    team: String,
+    project: String,
 }
 
 #[derive(TypedPath, Deserialize)]
@@ -42,7 +42,7 @@ pub fn router() -> Router<AppState> {
         .typed_put(set_rule::handler)
 }
 
-/// A team or an organization whose identifier cannot exist is not found, like any other.
+/// A project or an organization whose identifier cannot exist is not found, like any other.
 fn identifier(id: String) -> Result<Identifier, CoreError> {
     Identifier::try_from(id).map_err(|_| CoreError::NotFound)
 }

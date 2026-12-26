@@ -96,7 +96,6 @@ fn with_another_organization() -> Value {
         .push(json!({"id": "labo", "name": "Labo", "teams": [{
             "id": "recherche", "name": "Recherche",
             "members": [{"id": "tom", "name": "Tom Nguyen", "role": "owner"}],
-            "quota": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"},
         }]}));
     file
 }

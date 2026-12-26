@@ -15,11 +15,12 @@ fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
     json!({"cpu": cpu, "memory": memory, "storage": storage})
 }
 
-/// Karim's team, with a database of 2 cores, 4Gi of memory and 50Gi of storage.
+/// Boutique, with a database of 2 cores, 4Gi of memory and 50Gi of storage.
 async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
         let project = json!({"team": "produit-web", "name": "Boutique"});
         platform.post("karim", "/projects", project).await;
+        platform.enlarge("boutique").await;
         add(&platform, "boutique-db", resources("2", "4Gi", "50Gi")).await;
         test(platform).await;
     })
@@ -116,7 +117,7 @@ async fn a_change_above_the_quota_or_the_maximum_is_refused() {
 }
 
 #[tokio::test]
-async fn a_team_above_its_quota_can_still_lower_a_database() {
+async fn a_project_above_its_quota_can_still_lower_a_database() {
     with_a_database(async |platform| {
         sqlx::query("UPDATE quotas.limits SET cpu_millicores = 1000, memory_mib = 1024")
             .execute(&platform.pool)

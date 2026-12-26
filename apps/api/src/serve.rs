@@ -1,6 +1,6 @@
 use anyhow::Context;
 use calada_api::router;
-use calada_args::{AuthArgs, DatabaseArgs, KubernetesArgs, NewTeamArgs, ServerArgs};
+use calada_args::{AuthArgs, DatabaseArgs, KubernetesArgs, NewProjectArgs, ServerArgs};
 use calada_auth::{Authorities, FerrisKeyVerifier, KeyRefresh};
 use calada_core::{
     CaladaUseCase,
@@ -31,11 +31,11 @@ pub struct ServeArgs {
     #[command(flatten)]
     kubernetes: KubernetesArgs,
     #[command(flatten)]
-    new_team: NewTeamArgs,
+    new_project: NewProjectArgs,
 }
 
 pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
-    let team_quota = team_quota(&args.new_team)?;
+    let project_quota = project_quota(&args.new_project)?;
     let authorities = match &args.auth.ca {
         Some(pem) => pem.parse().context("AUTH_CA is invalid")?,
         None => Authorities::default(),
@@ -55,7 +55,7 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         sign_in
     });
     let usecase =
-        CaladaUseCase::new(pool, platform, infra, team_quota).with_database_sign_in(sign_in);
+        CaladaUseCase::new(pool, platform, infra, project_quota).with_database_sign_in(sign_in);
     let state = AppState {
         usecase: usecase.clone(),
         verifier: FerrisKeyVerifier::new(
@@ -85,10 +85,10 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn team_quota(args: &NewTeamArgs) -> anyhow::Result<Resources> {
+fn project_quota(args: &NewProjectArgs) -> anyhow::Result<Resources> {
     let parse = |kind: ResourceKind, quantity: &str| {
         kind.parse(quantity)
-            .with_context(|| format!("the {} of a new team is invalid", kind.as_str()))
+            .with_context(|| format!("the {} of a new project is invalid", kind.as_str()))
     };
     Ok(Resources {
         cpu_millicores: parse(ResourceKind::Cpu, &args.cpu)?,

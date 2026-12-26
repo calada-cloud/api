@@ -6,25 +6,26 @@ pub mod usage;
 use calada_common::{CapacityShortage, CoreError, OneResource, QuotaShortage, ResourcesTotal};
 
 pub use self::rule::{Rule, RuleChange, RuleMode};
-use self::usage::TeamUsage;
+use self::usage::Usage;
 use super::{
+    project::Project,
     resources::{RESOURCE_KINDS, ResourceKind, Resources},
-    team::{Organization, Team},
+    team::Organization,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TeamLimits {
+pub struct ProjectLimits {
     pub quota: Resources,
     /// The most one database can use, all copies included
     pub database_maximum: Option<(ResourceKind, i64)>,
 }
 
-impl TeamLimits {
+impl ProjectLimits {
     /// Checks only what a change adds. `before` and `after` are what the database uses, all copies
-    /// included, and `used` what the team uses before the change.
+    /// included, and `used` what the project uses before the change.
     pub fn check(
         &self,
-        team: &Team,
+        project: &Project,
         used: Resources,
         before: Resources,
         after: Resources,
@@ -37,8 +38,8 @@ impl TeamLimits {
         }
         Err(CoreError::QuotaExceeded {
             message: format!(
-                "The quota of the team {} lacks {}.",
-                team.name,
+                "The quota of the project {} lacks {}.",
+                project.name,
                 sentence(missing)
             ),
             shortage: Box::new(QuotaShortage {
@@ -59,7 +60,7 @@ impl TeamLimits {
         }
         Err(CoreError::MaximumExceeded {
             message: format!(
-                "A database of this team can use {} of {} at most, all copies included.",
+                "A database of this project can use {} of {} at most, all copies included.",
                 kind.format(maximum),
                 kind.as_str()
             ),
@@ -69,23 +70,18 @@ impl TeamLimits {
     }
 }
 
-pub struct TeamQuota {
-    pub team: Team,
+pub struct ProjectQuota {
+    pub project: Project,
     pub limit: Resources,
-    pub usage: TeamUsage,
+    pub usage: Usage,
 }
 
 pub struct OrganizationQuota {
     pub organization: Organization,
     pub limit: Resources,
-    pub teams: Vec<TeamQuota>,
-}
-
-impl OrganizationQuota {
-    pub fn given(&self) -> Resources {
-        let limits = self.teams.iter().map(|quota| quota.limit);
-        limits.fold(Resources::default(), Resources::plus)
-    }
+    /// What all its projects received, those that are not in `projects` included
+    pub given: Resources,
+    pub projects: Vec<ProjectQuota>,
 }
 
 /// A limit that stays the same is accepted, even below what is used.
@@ -160,7 +156,9 @@ fn one(kind: ResourceKind, amount: i64) -> OneResource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{identifier::Identifier, team::Organization};
+    use uuid::Uuid;
+
+    use crate::domain::{identifier::Identifier, team::Team};
 
     const GIB: i64 = 1024;
     const NONE: Resources = Resources {
@@ -169,18 +167,24 @@ mod tests {
         storage_mib: 0,
     };
 
-    const USES: &str = "The team already uses";
+    const USES: &str = "The project already uses";
 
-    fn team() -> Team {
-        let id = Identifier::try_from("produit-web".to_owned()).unwrap();
+    fn project() -> Project {
+        let id = Identifier::try_from("boutique".to_owned()).unwrap();
         let organization = Organization {
             id: id.clone(),
             name: "Exemple".into(),
         };
-        Team {
+        Project {
+            uid: Uuid::nil(),
+            name: "Boutique".into(),
+            team: Team {
+                id: id.clone(),
+                name: "Produit web".into(),
+                organization,
+            },
+            role: None,
             id,
-            name: "Produit web".into(),
-            organization,
         }
     }
 
@@ -192,8 +196,8 @@ mod tests {
         }
     }
 
-    fn limits(database_maximum: Option<(ResourceKind, i64)>) -> TeamLimits {
-        TeamLimits {
+    fn limits(database_maximum: Option<(ResourceKind, i64)>) -> ProjectLimits {
+        ProjectLimits {
             quota: resources(16, 32, 500),
             database_maximum,
         }
@@ -203,14 +207,14 @@ mod tests {
     fn a_quota_can_be_used_entirely_but_not_exceeded() {
         let used = resources(10, 20, 180);
         let fits = resources(6, 12, 320);
-        assert_eq!(limits(None).check(&team(), used, NONE, fits), Ok(()));
+        assert_eq!(limits(None).check(&project(), used, NONE, fits), Ok(()));
 
         let error = limits(None)
-            .check(&team(), used, NONE, resources(4, 16, 200))
+            .check(&project(), used, NONE, resources(4, 16, 200))
             .unwrap_err();
         assert_eq!(
             error.public_message(),
-            "The quota of the team Produit web lacks 4Gi of memory."
+            "The quota of the project Boutique lacks 4Gi of memory."
         );
         let total = |cpu: &str, memory: &str, storage: &str| ResourcesTotal {
             cpu: cpu.into(),
@@ -229,9 +233,9 @@ mod tests {
     }
 
     #[test]
-    fn a_team_above_its_quota_creates_nothing_more() {
+    fn a_project_above_its_quota_creates_nothing_more() {
         let used = resources(20, 1, 1);
-        let error = limits(None).check(&team(), used, NONE, resources(1, 1, 1));
+        let error = limits(None).check(&project(), used, NONE, resources(1, 1, 1));
         assert!(matches!(error, Err(CoreError::QuotaExceeded { .. })));
     }
 
@@ -240,7 +244,7 @@ mod tests {
         let used = resources(20, 40, 100);
         let before = resources(4, 24, 50);
         let limits = limits(Some((ResourceKind::Memory, 16 * GIB)));
-        let check = |after| limits.check(&team(), used, before, after);
+        let check = |after| limits.check(&project(), used, before, after);
         assert_eq!(check(before), Ok(()));
         assert_eq!(check(resources(4, 20, 50)), Ok(()));
         assert_eq!(check(resources(2, 24, 60)), Ok(()));
@@ -269,12 +273,12 @@ mod tests {
     fn a_maximum_counts_every_copy() {
         let limits = limits(Some((ResourceKind::Memory, 16 * GIB)));
         let copy = resources(1, 12, 10);
-        assert_eq!(limits.check(&team(), NONE, NONE, copy), Ok(()));
+        assert_eq!(limits.check(&project(), NONE, NONE, copy), Ok(()));
         assert_eq!(
-            limits.check(&team(), NONE, NONE, copy.times(2)),
+            limits.check(&project(), NONE, NONE, copy.times(2)),
             Err(CoreError::MaximumExceeded {
                 message:
-                    "A database of this team can use 16Gi of memory at most, all copies included."
+                    "A database of this project can use 16Gi of memory at most, all copies included."
                         .into(),
                 maximum: OneResource::Memory("16Gi".into()),
                 requested: OneResource::Memory("24Gi".into()),
@@ -296,7 +300,7 @@ mod tests {
             assert_eq!(checked.is_ok(), fits, "{limit:?}");
         }
         let error = check_usage(current, resources(3, 8, 100), used, USES).unwrap_err();
-        let message = "The team already uses 4 of cpu and 20Gi of memory.";
+        let message = "The project already uses 4 of cpu and 20Gi of memory.";
         assert_eq!(error.public_message(), message);
     }
 
@@ -319,7 +323,7 @@ mod tests {
             memory_mib: i64::MAX,
             storage_mib: i64::MAX,
         };
-        let error = limits(None).check(&team(), huge, NONE, huge.times(5));
+        let error = limits(None).check(&project(), huge, NONE, huge.times(5));
         assert!(matches!(error, Err(CoreError::QuotaExceeded { .. })));
     }
 }

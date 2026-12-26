@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use thiserror::Error;
 
-use super::{Directory, DirectoryOrganization, DirectoryTeam};
+use super::{Directory, DirectoryOrganization, DirectoryProject, DirectoryTeam};
 use crate::domain::{
     identifier::{DisplayName, Identifier},
     person::{Person, PersonId},
@@ -34,6 +34,14 @@ struct TeamEntry {
     id: String,
     name: String,
     members: Vec<MemberEntry>,
+    #[serde(default)]
+    projects: Vec<ProjectEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectEntry {
+    id: String,
     quota: QuotaEntry,
     #[serde(default)]
     maximum: MaximumEntry,
@@ -90,6 +98,7 @@ impl TryFrom<DirectoryFile> for Directory {
         let mut organizations = Vec::new();
         let mut seen = HashSet::new();
         let mut known = HashSet::new();
+        let mut projects = HashSet::new();
         let mut teams = Vec::new();
         for entry in file.organizations {
             let place = format!("organization {:?}", entry.id);
@@ -110,7 +119,13 @@ impl TryFrom<DirectoryFile> for Directory {
                 if !known.insert(team.team.id.clone()) {
                     return at(&place, Err("it appears twice"));
                 }
-                given = given.plus(team.quota);
+                for project in &team.projects {
+                    if !projects.insert(project.id.clone()) {
+                        let place = format!("project {:?}", project.id.as_str());
+                        return at(&place, Err("it appears twice"));
+                    }
+                    given = given.plus(project.quota);
+                }
                 teams.push(team);
             }
             if let Some(quota) = quota {
@@ -136,7 +151,7 @@ fn check_shared(place: &str, quota: Resources, given: Resources) -> Result<(), I
         return Ok(());
     };
     let (amount, name) = (kind.format(given.get(kind)), kind.as_str());
-    let problem = format!("its teams receive {amount} of {name}, more than its quota");
+    let problem = format!("its projects receive {amount} of {name}, more than its quota");
     at(place, Err(problem))
 }
 
@@ -184,6 +199,20 @@ fn directory_team(
     if !members.iter().any(|(_, role)| *role == Role::Owner) {
         return at(place, Err("it needs an owner"));
     }
+    let projects = entry.projects.into_iter().map(directory_project);
+    Ok(DirectoryTeam {
+        team: Team {
+            id: at(place, Identifier::try_from(entry.id))?,
+            name: display_name(place, entry.name)?,
+            organization: organization.clone(),
+        },
+        members,
+        projects: projects.collect::<Result<_, _>>()?,
+    })
+}
+
+fn directory_project(entry: ProjectEntry) -> Result<DirectoryProject, InvalidDirectory> {
+    let place = &format!("project {:?}", entry.id);
     let amount = |kind: ResourceKind, quantity: &str| {
         at(&format!("{place}, {}", kind.as_str()), kind.parse(quantity))
     };
@@ -205,13 +234,8 @@ fn directory_team(
     if maximum.is_some_and(|(_, amount)| amount == 0) {
         return at(place, Err("the maximum of a database cannot be 0"));
     }
-    Ok(DirectoryTeam {
-        team: Team {
-            id: at(place, Identifier::try_from(entry.id))?,
-            name: display_name(place, entry.name)?,
-            organization: organization.clone(),
-        },
-        members,
+    Ok(DirectoryProject {
+        id: at(place, Identifier::try_from(entry.id))?,
         quota: resources(place, &entry.quota)?,
         database_maximum: maximum,
     })
@@ -237,8 +261,11 @@ mod tests {
                 {"id": "karim", "name": "Karim Haddad", "role": "owner"},
                 {"id": "lea", "name": "Léa Martin", "role": "developer"},
             ],
-            "quota": {"cpu": "16", "memory": "32Gi", "storage": "500Gi"},
-            "maximum": {"database": {"memory": "16Gi"}},
+            "projects": [{
+                "id": "boutique",
+                "quota": {"cpu": "16", "memory": "32Gi", "storage": "500Gi"},
+                "maximum": {"database": {"memory": "16Gi"}},
+            }],
         });
         change(&mut team);
         read(json!([{"id": "exemple", "name": "Exemple", "teams": [team]}]))
@@ -251,30 +278,43 @@ mod tests {
     }
 
     #[test]
-    fn a_team_has_members_a_quota_and_a_maximum() {
+    fn a_team_has_members_and_projects_with_a_quota_and_a_maximum() {
         let directory = team(|_| {}).unwrap();
         let team = &directory.teams[0];
         assert_eq!(team.team.organization.id.as_str(), "exemple");
         assert_eq!(team.members[1].1, Role::Developer);
-        assert_eq!(team.quota.memory_mib, 32 * 1024);
+        let project = &team.projects[0];
+        assert_eq!(project.id.as_str(), "boutique");
+        assert_eq!(project.quota.memory_mib, 32 * 1024);
         assert_eq!(
-            team.database_maximum,
+            project.database_maximum,
             Some((ResourceKind::Memory, 16 * 1024))
         );
     }
 
     #[test]
-    fn the_maximum_is_optional() {
+    fn the_maximum_and_the_projects_are_optional() {
         let directory = team(|team| {
-            team.as_object_mut().unwrap().remove("maximum");
+            let project = team["projects"][0].as_object_mut();
+            project.unwrap().remove("maximum");
         });
-        assert_eq!(directory.unwrap().teams[0].database_maximum, None);
+        let projects = &directory.unwrap().teams[0].projects;
+        assert_eq!(projects[0].database_maximum, None);
+        let directory = team(|team| {
+            team.as_object_mut().unwrap().remove("projects");
+        });
+        assert_eq!(directory.unwrap().teams[0].projects, []);
     }
 
     #[test]
     fn a_mistake_in_the_file_says_where_it_is() {
         for (path, value, expected) in [
             ("/id", json!("Produit"), "team \"Produit\": Use 1 to 63"),
+            (
+                "/projects/0/id",
+                json!("Boutique"),
+                "project \"Boutique\": Use 1 to 63",
+            ),
             ("/name", json!("!"), "team \"produit-web\": Use at least"),
             ("/members/0/role", json!("viewer"), "it needs an owner"),
             (
@@ -285,18 +325,26 @@ mod tests {
             ("/members/1/id", json!("karim"), "the person appears twice"),
             ("/members/1/id", json!(""), "a person id has"),
             (
-                "/quota/cpu",
+                "/projects/0/quota/cpu",
                 json!("16Gi"),
-                "team \"produit-web\", cpu: Use a number",
+                "project \"boutique\", cpu: Use a number",
             ),
             (
-                "/quota/memory",
+                "/projects/0/quota/memory",
                 json!("32"),
-                "team \"produit-web\", memory: Use a number",
+                "project \"boutique\", memory: Use a number",
             ),
-            ("/maximum/database", json!({"memory": "0"}), "cannot be 0"),
-            ("/maximum/database", json!({"disk": "1Gi"}), "unknown field"),
-            ("/maximum", json!({"cache": {}}), "unknown field"),
+            (
+                "/projects/0/maximum/database",
+                json!({"memory": "0"}),
+                "cannot be 0",
+            ),
+            (
+                "/projects/0/maximum/database",
+                json!({"disk": "1Gi"}),
+                "unknown field",
+            ),
+            ("/projects/0/maximum", json!({"cache": {}}), "unknown field"),
         ] {
             let error = team(|team| *team.pointer_mut(path).unwrap() = value).unwrap_err();
             assert!(error.contains(expected), "{path}: {error}");
@@ -356,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn the_quota_of_an_organization_covers_what_its_teams_receive() {
+    fn the_quota_of_an_organization_covers_what_its_projects_receive() {
         let file = |cpu: &str| {
             read(json!([{
                 "id": "exemple", "name": "Exemple",
@@ -364,7 +412,10 @@ mod tests {
                 "teams": [{
                     "id": "a", "name": "A",
                     "members": [{"id": "lea", "name": "Léa", "role": "owner"}],
-                    "quota": {"cpu": "2", "memory": "1Gi", "storage": "1Gi"},
+                    "projects": [
+                        {"id": "b", "quota": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"}},
+                        {"id": "c", "quota": {"cpu": "1", "memory": "0", "storage": "0"}},
+                    ],
                 }],
             }]))
         };
@@ -372,7 +423,7 @@ mod tests {
         assert_eq!(quota.map(|quota| quota.cpu_millicores), Some(2000));
         assert_eq!(
             file("1").unwrap_err(),
-            "organization \"exemple\": its teams receive 2 of cpu, more than its quota"
+            "organization \"exemple\": its projects receive 2 of cpu, more than its quota"
         );
     }
 
@@ -381,5 +432,10 @@ mod tests {
         let empty = json!({"id": "a", "name": "A", "teams": []});
         let error = read(json!([empty, empty])).unwrap_err();
         assert_eq!(error, "organization \"a\": it appears twice");
+        let error = team(|team| {
+            let project = team["projects"][0].clone();
+            team["projects"].as_array_mut().unwrap().push(project);
+        });
+        assert_eq!(error.unwrap_err(), "project \"boutique\": it appears twice");
     }
 }
