@@ -56,6 +56,10 @@ pub struct AuthArgs {
     )]
     pub audience: String,
 
+    /// Certificate authorities in PEM to trust for FerrisKey, in addition to the public ones
+    #[arg(long = "auth-ca", env = "AUTH_CA", value_parser = NonEmptyStringValueParser::new())]
+    pub ca: Option<String>,
+
     /// The public FerrisKey client that people open databases with. Without it, the API does not say
     /// how to connect.
     #[arg(long = "auth-psql-client-id", env = "AUTH_PSQL_CLIENT_ID", value_parser = NonEmptyStringValueParser::new())]

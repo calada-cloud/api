@@ -9,7 +9,7 @@ use axum::{
 };
 use calada_api::router::router;
 use calada_auth::{
-    FerrisKeyVerifier, KeyRefresh,
+    Authorities, FerrisKeyVerifier, KeyRefresh,
     testing::{AUDIENCE, FakeIssuer},
 };
 use calada_core::{
@@ -58,8 +58,13 @@ pub async fn with_sign_in(sign_in: Option<DatabaseSignIn>, test: impl AsyncFnOnc
         let issuer = FakeIssuer::start().await;
         let state = AppState {
             usecase: usecase.clone(),
-            verifier: FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, KeyRefresh::default())
-                .unwrap(),
+            verifier: FerrisKeyVerifier::new(
+                issuer.issuer(),
+                AUDIENCE,
+                &Authorities::default(),
+                KeyRefresh::default(),
+            )
+            .unwrap(),
         };
         let app = router(state, &[]).unwrap();
         test(Platform {

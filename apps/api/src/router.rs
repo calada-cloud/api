@@ -72,7 +72,7 @@ mod tests {
         },
     };
     use calada_auth::{
-        FerrisKeyVerifier, KeyRefresh,
+        Authorities, FerrisKeyVerifier, KeyRefresh,
         testing::{AUDIENCE, FakeIssuer},
     };
     use calada_core::{
@@ -105,7 +105,13 @@ mod tests {
                     InfraTeam::from_iter([marc]),
                     Resources::default(),
                 ),
-                verifier: FerrisKeyVerifier::new(issuer, AUDIENCE, KeyRefresh::default()).unwrap(),
+                verifier: FerrisKeyVerifier::new(
+                    issuer,
+                    AUDIENCE,
+                    &Authorities::default(),
+                    KeyRefresh::default(),
+                )
+                .unwrap(),
             },
             &[],
         )

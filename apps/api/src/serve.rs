@@ -1,7 +1,7 @@
 use anyhow::Context;
 use calada_api::router;
 use calada_args::{AuthArgs, DatabaseArgs, KubernetesArgs, NewTeamArgs, ServerArgs};
-use calada_auth::{FerrisKeyVerifier, KeyRefresh};
+use calada_auth::{Authorities, FerrisKeyVerifier, KeyRefresh};
 use calada_core::{
     CaladaUseCase,
     domain::{
@@ -36,6 +36,10 @@ pub struct ServeArgs {
 
 pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
     let team_quota = team_quota(&args.new_team)?;
+    let authorities = match &args.auth.ca {
+        Some(pem) => pem.parse().context("AUTH_CA is invalid")?,
+        None => Authorities::default(),
+    };
     let pool = postgres::connect(&args.database.url, args.database.max_connections)
         .await
         .context("connecting to postgres")?;
@@ -57,6 +61,7 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         verifier: FerrisKeyVerifier::new(
             &args.auth.issuer,
             &args.auth.audience,
+            &authorities,
             KeyRefresh::default(),
         )?,
     };

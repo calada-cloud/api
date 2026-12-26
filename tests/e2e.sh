@@ -94,9 +94,10 @@ sed -e "s/0*-0000-0000-0000-000000000001/$(sub karim.haddad)/" \
   -e "s/0*-0000-0000-0000-000000000003/$(sub paul.girard)/" \
   -e "s/0*-0000-0000-0000-000000000004/$(sub samira.benali)/" examples/teams.yaml >"$work/teams.yaml"
 
-issuer=ferriskey.calada.svc:3333
+issuer=https://identity.calada.svc:8443/realms/calada
+kubectl -n calada get secret identity-tls -o 'jsonpath={.data.tls\.crt}' | base64 -d >"$work/authority.pem"
 kubectl -n calada create secret generic calada-api --from-literal=DATABASE_URL=postgres://calada:calada@postgres/calada
-kubectl -n calada create configmap calada-api --from-literal="AUTH_ISSUER=http://$issuer/realms/calada" \
+kubectl -n calada create configmap calada-api --from-literal="AUTH_ISSUER=$issuer" --from-file="AUTH_CA=$work/authority.pem" \
   --from-literal="INFRA_TEAM=$(sub marc.lefort)" --from-literal=ALLOWED_ORIGINS=http://localhost:5173
 kubectl apply -f deploy/calada-api.yaml
 kubectl -n calada rollout status deploy/calada-api --timeout 120s
@@ -104,10 +105,12 @@ kubectl -n calada create configmap teams --from-file="$work/teams.yaml"
 kubectl apply -f tests/e2e/import.yaml
 kubectl -n calada wait --for condition=Complete --timeout 60s job/import
 forward calada-api 14200:80
+forward identity 14443:8443
 
-token() { # FerrisKey puts the host of the request in `iss`.
-  curl -fsS "http://localhost:14210/realms/calada/protocol/openid-connect/token" -H "Host: $issuer" \
-    -d grant_type=password -d client_id=calada-console -d "username=$1" \
+token() { # token <username> [client]: FerrisKey puts the host of the request in `iss`
+  curl -fsS "$issuer/protocol/openid-connect/token" \
+    --connect-to identity.calada.svc:8443:localhost:14443 --cacert "$work/authority.pem" \
+    -d grant_type=password -d "client_id=${2:-calada-console}" -d "username=$1" \
     --data-urlencode 'password=Calada-Sample-2026!' | jq -r .access_token
 }
 call() { # call <token> <path> [json, or nothing] [method]: prints the status, then the body
@@ -126,7 +129,7 @@ samira=$(token samira.benali)
 marc=$(token marc.lefort)
 
 same "nobody enters without a token" 401 "$(status "$(call none /session)")"
-same "Léa signs in with FerrisKey" "Léa Martin" "$(body "$(call "$lea" /session)" .person.name)"
+same "Léa signs in with FerrisKey, behind a private authority" "Léa Martin" "$(body "$(call "$lea" /session)" .person.name)"
 same "Karim creates a project" 201 "$(status "$(call "$karim" /projects '{"team": "produit-web", "name": "Boutique été"}')")"
 same "its namespace has the label of Calada" boutique-ete \
   "$(kubectl get namespaces -l calada.cloud/project -o 'jsonpath={.items[*].metadata.name}')"
@@ -165,12 +168,7 @@ platform=$(call "$marc" /platform)
 same "the infra team sees what the database reserves" "200 true 250m 512Mi 1Gi" \
   "$(status "$platform") $(body "$platform" '.machines[0] | "\(.online) \(.used.cpu) \(.used.memory) \(.used.storage)"')"
 
-forward identity 14443:8443
-kubectl -n calada get secret identity-tls -o 'jsonpath={.data.tls\.crt}' | base64 -d >"$work/authority.pem"
-database_token=$(curl -fsS https://identity.calada.svc:8443/realms/calada/protocol/openid-connect/token \
-  --connect-to identity.calada.svc:8443:localhost:14443 --cacert "$work/authority.pem" \
-  -d grant_type=password -d client_id=psql -d username=lea.martin --data-urlencode 'password=Calada-Sample-2026!' \
-  | jq -r .access_token)
+database_token=$(token lea.martin psql)
 kubectl -n boutique-ete run client --command \
   --image "$(kubectl -n boutique-ete get pod boutique-db-1 -o 'jsonpath={.spec.containers[?(@.name=="postgres")].image}')" -- sleep infinity
 kubectl -n boutique-ete wait --for condition=Ready --timeout 60s pod/client
