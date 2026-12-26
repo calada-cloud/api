@@ -8,23 +8,31 @@ It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blo
 
 ## Run
 
-You need Docker, k3d, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli).
+You need Docker, k3d, kubectl, Rust, jq and [sqlx-cli](https://crates.io/crates/sqlx-cli).
 
 ```sh
-cp .env.example .env
-docker compose up -d --wait
-k3d cluster create calada --kubeconfig-switch-context=false
-kubectl --context k3d-calada apply -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/postgres.yaml \
-  -f https://raw.githubusercontent.com/calada-cloud/granit/main/contract/deleted-service.yaml
-sqlx migrate run
-scripts/bootstrap-ferriskey.sh
-cargo run -p calada-api -- import my-teams.yaml
+scripts/local.sh
 cargo run -p calada-api -- serve
 ```
 
-`my-teams.yaml` is a copy of [`examples/teams.yaml`](examples/teams.yaml) with the `sub` that the script printed.
+`scripts/local.sh` goes from a clone to a local Calada, and can be run again after a pull:
 
-The API listens on http://localhost:4200, and its documentation is on http://localhost:4200/docs. The script creates the `calada` realm in the local FerrisKey with sample accounts, and prints the `sub` of each one. Put one of them in `INFRA_TEAM` to give it the rights of the infra team.
+- it copies `.env.example` to `.env` when there is none, and starts PostgreSQL and FerrisKey with Docker Compose;
+- it creates the k3d cluster `calada`, without touching the current context, and installs CloudNativePG and the image of [granit](https://github.com/calada-cloud/granit) that `tests/e2e.sh` is tested with;
+- it migrates the database, creates the `calada` realm in the local FerrisKey with sample accounts, and puts the `sub` of Marc Lefort in `INFRA_TEAM` when it is empty;
+- it writes `my-teams.yaml`, a copy of [`examples/teams.yaml`](examples/teams.yaml) with the `sub` of the sample accounts, and imports it.
+
+Then start the [console](https://github.com/calada-cloud/console) in its repository:
+
+```sh
+VITE_API_URL=http://localhost:4200 VITE_AUTH_ISSUER=http://localhost:4210/realms/calada pnpm dev
+```
+
+The sample accounts are `karim.haddad` (owner of a team and of the organization), `lea.martin` (developer), `paul.girard` (viewer), `samira.benali` (owner of another team) and `marc.lefort` (infra team), with the password `Calada-Sample-2026!`.
+
+To remove the cluster and the data: `k3d cluster delete calada` and `docker compose down --volumes`.
+
+The API listens on http://localhost:4200, and its documentation is on http://localhost:4200/docs. `scripts/bootstrap-ferriskey.sh` prints the `sub` of each sample account: put another one in `INFRA_TEAM` of `.env` to give it the rights of the infra team.
 
 To call the API as Léa:
 
