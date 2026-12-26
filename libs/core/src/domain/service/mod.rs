@@ -41,6 +41,23 @@ pub struct Database {
     pub revision: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedDatabase {
+    pub project: Identifier,
+    pub name: String,
+    pub version: String,
+    pub copies: i64,
+    pub resources: Resources,
+    pub deleted_at: Timestamp,
+    pub recoverable_until: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Inventory {
+    pub databases: Vec<Database>,
+    pub deleted: Vec<DeletedDatabase>,
+}
+
 /// A database, with the names of the people it mentions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseDetails {
@@ -192,11 +209,25 @@ impl Database {
         fields
     }
 
+    pub fn recovery(&self) -> Vec<Change> {
+        let mut changes = vec![Change::set("/version", self.version.as_str())];
+        let resources = resource_fields(&self.resources).into_iter();
+        changes.extend(resources.map(|(path, after)| Change::set(path, after)));
+        changes.push(Change::set("/copies", self.copies));
+        changes
+    }
+
     pub fn removal(&self) -> Vec<Change> {
         let fields = self.fields().into_iter();
         fields
             .map(|(path, before)| Change::between(path, before, Value::Null))
             .collect()
+    }
+}
+
+impl DeletedDatabase {
+    pub fn total(&self) -> Resources {
+        self.resources.times(self.copies)
     }
 }
 

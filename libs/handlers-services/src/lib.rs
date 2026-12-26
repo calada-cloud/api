@@ -4,7 +4,9 @@ pub mod delete_service;
 pub mod get_service;
 pub mod grant_access;
 pub mod list_all_services;
+pub mod list_deleted_services;
 pub mod list_services;
+pub mod recover_service;
 mod request;
 pub mod response;
 pub mod revoke_access;
@@ -19,6 +21,7 @@ use serde::Deserialize;
 
 pub const TAG: &str = "services";
 pub const ACCESS_TAG: &str = "access";
+pub const DELETED_TAG: &str = "deleted services";
 
 #[derive(TypedPath, Deserialize)]
 #[typed_path("/projects/{project}/services", rejection(ApiError))]
@@ -33,6 +36,22 @@ pub struct ServicePath {
     name: String,
 }
 
+#[derive(TypedPath, Deserialize)]
+#[typed_path("/projects/{project}/deleted-services", rejection(ApiError))]
+pub struct DeletedServicesPath {
+    project: String,
+}
+
+#[derive(TypedPath, Deserialize)]
+#[typed_path(
+    "/projects/{project}/deleted-services/{name}/recover",
+    rejection(ApiError)
+)]
+pub struct RecoverServicePath {
+    project: String,
+    name: String,
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .typed_get(list_all_services::handler)
@@ -43,6 +62,8 @@ pub fn router() -> Router<AppState> {
         .typed_delete(delete_service::handler)
         .typed_put(grant_access::handler)
         .typed_delete(revoke_access::handler)
+        .typed_get(list_deleted_services::handler)
+        .typed_post(recover_service::handler)
 }
 
 /// A name that cannot exist is not found, like any other.

@@ -11,7 +11,7 @@ use crate::domain::{
         Rule, RuleChange, TeamQuota, ports::QuotaRepository, service::QuotaChange, usage::TeamUsage,
     },
     resources::Resources,
-    service::ports::Databases,
+    service::{Inventory, ports::Databases},
     team::{Team, ports::TeamRepository},
 };
 
@@ -94,17 +94,24 @@ impl CaladaUseCase {
             quotas.push((team, limit, pending));
         }
         let projects = project_repository.list(caller).await?;
-        let mut databases = self.platform.list(&projects).await?;
+        let mut inventory = self.platform.inventory(&projects).await?;
         let quotas = quotas.into_iter().map(|(team, limit, pending)| {
             let is_ours = |project: &Identifier| {
                 let mut projects = projects.iter();
                 projects.any(|found| found.id == *project && found.team.id == team.id)
             };
-            let existing = databases
-                .extract_if(.., |database| is_ours(&database.project))
-                .collect();
+            let ours = Inventory {
+                databases: inventory
+                    .databases
+                    .extract_if(.., |database| is_ours(&database.project))
+                    .collect(),
+                deleted: inventory
+                    .deleted
+                    .extract_if(.., |database| is_ours(&database.project))
+                    .collect(),
+            };
             TeamQuota {
-                usage: TeamUsage::new(existing, pending),
+                usage: TeamUsage::from_inventory(ours, pending),
                 team,
                 limit,
             }

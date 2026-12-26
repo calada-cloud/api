@@ -61,7 +61,7 @@ impl From<TeamQuota> for QuotaResponse {
                     project: consumer.project.to_string(),
                     kind: "database",
                     name: consumer.name.to_owned(),
-                    deleted: false,
+                    deleted: consumer.deleted,
                     resources: consumer.total.into(),
                 })
                 .collect(),

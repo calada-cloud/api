@@ -1,4 +1,5 @@
 mod databases;
+mod deleted_services;
 mod error;
 mod machines;
 mod namespaces;

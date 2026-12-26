@@ -5,7 +5,7 @@ use crate::domain::{
     identifier::Identifier,
     project::ports::ProjectRepository,
     resources::Resources,
-    service::{Database, ports::Databases},
+    service::{Database, DeletedDatabase, Inventory, ports::Databases},
 };
 
 pub struct Consumer<'a> {
@@ -13,11 +13,13 @@ pub struct Consumer<'a> {
     pub name: &'a str,
     /// All copies included
     pub total: Resources,
+    pub deleted: bool,
 }
 
 /// What a team uses: its databases, and those that are being created.
 pub struct TeamUsage {
     existing: Vec<Database>,
+    deleted: Vec<DeletedDatabase>,
     /// Only those that the platform does not have yet
     pending: Vec<(Identifier, PendingDatabase)>,
 }
@@ -33,13 +35,27 @@ impl TeamUsage {
     ) -> Result<Self, CoreError> {
         let pending = creations.databases_of(team).await?;
         let projects = projects.of_team(team).await?;
-        let existing = databases.list(&projects).await?;
-        Ok(Self::new(existing, pending))
+        let inventory = databases.inventory(&projects).await?;
+        Ok(Self::from_inventory(inventory, pending))
     }
 
-    pub fn new(existing: Vec<Database>, mut pending: Vec<(Identifier, PendingDatabase)>) -> Self {
-        pending.retain(|(project, database)| find(&existing, project, &database.name).is_none());
-        Self { existing, pending }
+    pub fn from_inventory(
+        inventory: Inventory,
+        mut pending: Vec<(Identifier, PendingDatabase)>,
+    ) -> Self {
+        let Inventory {
+            databases: existing,
+            deleted,
+        } = inventory;
+        pending.retain(|(project, database)| {
+            find(&existing, project, &database.name).is_none()
+                && find_deleted(&deleted, project, &database.name).is_none()
+        });
+        Self {
+            existing,
+            deleted,
+            pending,
+        }
     }
 
     /// Sorted by project, then by name.
@@ -48,13 +64,21 @@ impl TeamUsage {
             project: &database.project,
             name: &database.name,
             total: database.total(),
+            deleted: false,
+        });
+        let deleted = self.deleted.iter().map(|database| Consumer {
+            project: &database.project,
+            name: &database.name,
+            total: database.total(),
+            deleted: true,
         });
         let pending = self.pending.iter().map(|(project, database)| Consumer {
             project,
             name: database.name.as_str(),
             total: database.total,
+            deleted: false,
         });
-        let mut consumers = existing.chain(pending).collect::<Vec<_>>();
+        let mut consumers = existing.chain(deleted).chain(pending).collect::<Vec<_>>();
         consumers.sort_by_key(|consumer| (consumer.project.as_str(), consumer.name));
         consumers
     }
@@ -62,13 +86,23 @@ impl TeamUsage {
     pub fn total(&self) -> Resources {
         let existing = self.existing.iter().map(Database::total);
         let pending = self.pending.iter().map(|(_, database)| database.total);
+        let deleted = self.deleted.iter().map(DeletedDatabase::total);
         existing
+            .chain(deleted)
             .chain(pending)
             .fold(Resources::default(), Resources::plus)
     }
 
     pub fn find(&self, project: &Identifier, name: &Identifier) -> Option<&Database> {
         find(&self.existing, project, name)
+    }
+
+    pub fn find_deleted(
+        &self,
+        project: &Identifier,
+        name: &Identifier,
+    ) -> Option<&DeletedDatabase> {
+        find_deleted(&self.deleted, project, name)
     }
 
     pub fn is_pending(&self, project: &Identifier, name: &Identifier) -> bool {
@@ -83,6 +117,16 @@ fn find<'a>(
     name: &Identifier,
 ) -> Option<&'a Database> {
     databases
+        .iter()
+        .find(|database| database.project == *project && database.name == name.as_str())
+}
+
+fn find_deleted<'a>(
+    deleted: &'a [DeletedDatabase],
+    project: &Identifier,
+    name: &Identifier,
+) -> Option<&'a DeletedDatabase> {
+    deleted
         .iter()
         .find(|database| database.project == *project && database.name == name.as_str())
 }

@@ -83,6 +83,7 @@ pub enum ErrorCode {
 pub enum TakenBy {
     Project,
     Service,
+    DeletedService,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]

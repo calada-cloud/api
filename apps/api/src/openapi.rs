@@ -13,7 +13,7 @@ use calada_handlers_quotas::{
 };
 use calada_handlers_services::{
     self as services, create_service, delete_service, get_service, grant_access, list_all_services,
-    list_services, revoke_access, update_service,
+    list_deleted_services, list_services, recover_service, revoke_access, update_service,
 };
 use utoipa::{
     Modify, OpenApi,
@@ -39,6 +39,8 @@ use utoipa::{
         delete_service::handler,
         grant_access::handler,
         revoke_access::handler,
+        list_deleted_services::handler,
+        recover_service::handler,
         list_quotas::handler,
         get_quota::handler,
         set_quota::handler,
@@ -60,6 +62,7 @@ use utoipa::{
         (name = projects::TAG, description = "A project belongs to one team and contains services"),
         (name = services::TAG, description = "What runs in a project"),
         (name = services::ACCESS_TAG, description = "Who can use a service"),
+        (name = services::DELETED_TAG, description = "What was deleted and still has its data"),
         (name = quotas::TAG, description = "What a team can use in all, for all its projects"),
         (name = quotas::RULES_TAG, description = "What the members of a team can create alone"),
         (name = platform::TAG, description = "The machines, and the memory the services reserve"),

@@ -11,7 +11,8 @@ metadata:
   name: calada-api
   namespace: calada
 ---
-# The API changes and deletes only `postgreses`, and cannot read Secrets.
+# The API changes and deletes only `postgreses`, asks for the recovery of `deletedservices`, and cannot
+# read Secrets.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -23,6 +24,9 @@ rules:
   - apiGroups: [calada.cloud]
     resources: [postgreses]
     verbs: [get, list, create, patch, delete]
+  - apiGroups: [calada.cloud]
+    resources: [deletedservices]
+    verbs: [get, list, patch]
   - apiGroups: [""]
     resources: [nodes, pods, persistentvolumeclaims]
     verbs: [list]

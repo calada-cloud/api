@@ -7,7 +7,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use kube::Client;
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::infrastructure::kubernetes::KubernetesPlatform;
 
 const LABEL: &str = "calada.cloud/project";
+const DELETED_AT: &str = "2026-12-26T10:00:00Z";
 
 type Answer = (StatusCode, Json<Value>);
 
@@ -35,6 +36,8 @@ struct Cluster {
     namespaces: BTreeMap<String, Value>,
     /// By namespace, then by name
     postgreses: BTreeMap<(String, String), Value>,
+    deleted: BTreeMap<(String, String), Value>,
+    deletions: u64,
     nodes: BTreeMap<String, Value>,
     pods: Vec<Value>,
     claims: Vec<Value>,
@@ -69,6 +72,18 @@ impl FakeCluster {
                 get(get_postgres)
                     .patch(patch_postgres)
                     .delete(delete_postgres),
+            )
+            .route(
+                "/apis/calada.cloud/v1alpha1/deletedservices",
+                get(list_all_deleted),
+            )
+            .route(
+                "/apis/calada.cloud/v1alpha1/namespaces/{namespace}/deletedservices",
+                get(list_deleted),
+            )
+            .route(
+                "/apis/calada.cloud/v1alpha1/namespaces/{namespace}/deletedservices/{name}",
+                patch(patch_deleted),
             )
             .with_state(self.clone());
         KubernetesPlatform::new(Client::new(api, "default"))
@@ -150,6 +165,52 @@ impl FakeCluster {
         next_revision(postgres);
     }
 
+    /// A `Postgres` that a finalizer still holds.
+    pub fn start_deletion(&self, namespace: &str, name: &str) {
+        let key = (namespace.to_owned(), name.to_owned());
+        let mut cluster = self.lock();
+        let postgres = cluster.postgreses.get_mut(&key).unwrap();
+        postgres["metadata"]["deletionTimestamp"] = json!(DELETED_AT);
+        next_revision(postgres);
+    }
+
+    /// The `DeletedService` of the database `name`.
+    pub fn add_deleted_service(&self, namespace: &str, name: &str, spec: Value, deleted_at: &str) {
+        self.lock().keep(namespace, name, spec, deleted_at);
+    }
+
+    /// The `DeletedService` of the database `name`.
+    pub fn deleted_service(&self, namespace: &str, name: &str) -> Option<Value> {
+        self.lock()
+            .deleted
+            .get(&deleted_key(namespace, name))
+            .cloned()
+    }
+
+    /// The operator says when the data of `name` will be erased.
+    pub fn confirm_erasure(&self, namespace: &str, name: &str, erase_at: &str) {
+        let mut cluster = self.lock();
+        let deleted = cluster.deleted.get_mut(&deleted_key(namespace, name));
+        deleted.unwrap()["status"] = json!({"eraseAt": erase_at});
+    }
+
+    /// The operator creates the recovered `Postgres`, and has not removed the `DeletedService` yet.
+    pub fn finish_recovery(&self, namespace: &str, name: &str) {
+        let mut cluster = self.lock();
+        let deleted = &cluster.deleted[&deleted_key(namespace, name)];
+        let annotations = json!({"calada.cloud/recovered-from": deleted["metadata"]["uid"]});
+        let postgres = json!({
+            "metadata": {"name": name, "annotations": annotations},
+            "spec": deleted["spec"]["source"]["spec"],
+        });
+        let _stored = cluster.store(namespace, postgres);
+    }
+
+    /// Removes the `DeletedService` of the database `name`.
+    pub fn erase(&self, namespace: &str, name: &str) {
+        self.lock().deleted.remove(&deleted_key(namespace, name));
+    }
+
     fn lock(&self) -> MutexGuard<'_, Cluster> {
         self.0.lock().unwrap()
     }
@@ -170,6 +231,26 @@ impl Cluster {
         postgres["metadata"]["creationTimestamp"] = json!("2026-12-25T09:12:00Z");
         self.postgreses.insert(key, postgres.clone());
         (StatusCode::CREATED, Json(postgres))
+    }
+
+    fn keep(&mut self, namespace: &str, name: &str, mut spec: Value, deleted_at: &str) {
+        if let Some(spec) = spec.as_object_mut() {
+            spec.remove("access");
+        }
+        self.deletions += 1;
+        let key = deleted_key(namespace, name);
+        let uid = format!("00000000-0000-4000-8000-{:012}", self.deletions);
+        let deleted = json!({
+            "apiVersion": "calada.cloud/v1alpha1",
+            "kind": "DeletedService",
+            "metadata": {"name": key.1, "namespace": namespace, "uid": uid},
+            "spec": {
+                "recover": false,
+                "deletedAt": deleted_at,
+                "source": {"kind": "Postgres", "name": name, "spec": spec},
+            },
+        });
+        self.deleted.insert(key, deleted);
     }
 
     fn list(&self, kind: &str, items: Vec<&Value>) -> Answer {
@@ -197,6 +278,10 @@ impl Cluster {
             }
         }
     }
+}
+
+fn deleted_key(namespace: &str, name: &str) -> (String, String) {
+    (namespace.to_owned(), format!("postgres-{name}"))
 }
 
 fn next_revision(postgres: &mut Value) {
@@ -355,10 +440,43 @@ async fn delete_postgres(
     State(cluster): State<FakeCluster>,
     Path(key): Path<(String, String)>,
 ) -> Answer {
-    cluster
-        .lock()
-        .change(|cluster| match cluster.postgreses.remove(&key) {
-            Some(postgres) => (StatusCode::OK, Json(postgres)),
-            None => status(StatusCode::NOT_FOUND),
-        })
+    cluster.lock().change(|cluster| {
+        let Some(postgres) = cluster.postgreses.remove(&key) else {
+            return status(StatusCode::NOT_FOUND);
+        };
+        let retain_days = &postgres["spec"]["deletion"]["retainDays"];
+        if retain_days.as_i64().unwrap_or(7) > 0 {
+            cluster.keep(&key.0, &key.1, postgres["spec"].clone(), DELETED_AT);
+        }
+        (StatusCode::OK, Json(postgres))
+    })
+}
+
+async fn list_all_deleted(State(cluster): State<FakeCluster>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let deleted = cluster.deleted.values().collect();
+        cluster.list("DeletedServiceList", deleted)
+    })
+}
+
+async fn list_deleted(State(cluster): State<FakeCluster>, Path(namespace): Path<String>) -> Answer {
+    cluster.lock().answer(|cluster| {
+        let deleted = cluster.deleted.iter();
+        let deleted = deleted.filter(|((found, _), _)| *found == namespace);
+        cluster.list("DeletedServiceList", deleted.map(|(_, it)| it).collect())
+    })
+}
+
+async fn patch_deleted(
+    State(cluster): State<FakeCluster>,
+    Path(key): Path<(String, String)>,
+    Json(patch): Json<Value>,
+) -> Answer {
+    cluster.lock().change(|cluster| {
+        let Some(deleted) = cluster.deleted.get_mut(&key) else {
+            return status(StatusCode::NOT_FOUND);
+        };
+        merge(deleted, patch);
+        (StatusCode::OK, Json(deleted.clone()))
+    })
 }
