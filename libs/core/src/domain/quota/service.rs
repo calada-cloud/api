@@ -255,7 +255,7 @@ where
             actor: &caller.person,
             action,
             outcome: AuditOutcome::of(&result),
-            organization,
+            organization: Some(organization),
             team,
             project: None,
             database: None,

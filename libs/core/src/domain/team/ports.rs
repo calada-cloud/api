@@ -20,7 +20,13 @@ pub trait TeamRepository: Send {
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<(Team, Option<Role>)>, CoreError>> + Send;
 
+    /// `NotFound` when the team was deleted.
     fn lock(&mut self, team: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    fn insert(&mut self, team: &Team) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    /// With its memberships. Its projects and its quota are deleted first.
+    fn delete(&mut self, team: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn has_other_owner(
         &mut self,

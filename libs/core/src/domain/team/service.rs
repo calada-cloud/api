@@ -133,22 +133,26 @@ where
             }
             return Ok(());
         };
-        if self
-            .organizations
-            .join(&team.organization.id, person)
-            .await?
-        {
-            let changes = role_changes(None, Some(OrganizationRole::Member.as_str()));
-            let entry = change.entry(
-                AuditAction::OrganizationMemberSet,
-                None,
-                AuditOutcome::Allowed,
-                &changes,
-            );
-            self.audit.append(&entry).await?;
-        }
+        join_organization(&mut self.organizations, &mut self.audit, change).await?;
         self.teams.set_member(&team.id, person, role).await
     }
+}
+
+pub(crate) async fn join_organization(
+    organizations: &mut impl OrganizationRepository,
+    audit: &mut impl AuditRepository,
+    change: MembershipChange<'_>,
+) -> Result<(), CoreError> {
+    if organizations
+        .join(&change.organization.id, &change.member.id)
+        .await?
+    {
+        let changes = role_changes(None, Some(OrganizationRole::Member.as_str()));
+        let action = AuditAction::OrganizationMemberSet;
+        let entry = change.entry(action, None, AuditOutcome::Allowed, &changes);
+        audit.append(&entry).await?;
+    }
+    Ok(())
 }
 
 pub(crate) fn role_changes(before: Option<&str>, after: Option<&str>) -> Vec<Change> {

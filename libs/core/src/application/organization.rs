@@ -4,10 +4,10 @@ use calada_macros::transactional;
 use super::CaladaUseCase;
 use crate::domain::{
     creation::Decision,
-    identifier::Identifier,
+    identifier::{DisplayName, Identifier},
     organization::{
-        OrganizationDetails, OrganizationRole, ports::OrganizationRepository,
-        service::OrganizationMembership,
+        OrganizationDetails, OrganizationRole, lifecycle::OrganizationLifecycle,
+        ports::OrganizationRepository, service::OrganizationMembership,
     },
     person::{Caller, PersonId},
     team::{
@@ -17,6 +17,88 @@ use crate::domain::{
 };
 
 impl CaladaUseCase {
+    pub async fn create_organization(
+        &self,
+        caller: &Caller,
+        name: &DisplayName,
+    ) -> Result<OrganizationDetails, CoreError> {
+        self.found_organization(caller, name).await?.into_result()
+    }
+
+    pub async fn rename_organization(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        name: &DisplayName,
+    ) -> Result<OrganizationDetails, CoreError> {
+        let renamed = self.replace_organization_name(caller, organization, name);
+        renamed.await?.into_result()
+    }
+
+    pub async fn delete_organization(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+    ) -> Result<(), CoreError> {
+        let removed = self.remove_organization(caller, organization);
+        removed.await?.into_result()
+    }
+
+    #[transactional(organization, team, quota, creation, directory, audit)]
+    async fn found_organization(
+        &self,
+        caller: &Caller,
+        name: &DisplayName,
+    ) -> Result<Decision<OrganizationDetails>, CoreError> {
+        OrganizationLifecycle {
+            organizations: organization_repository,
+            teams: team_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            identifiers: directory_repository,
+            audit: audit_repository,
+        }
+        .create(caller, name)
+        .await
+    }
+
+    #[transactional(organization, team, quota, creation, directory, audit)]
+    async fn replace_organization_name(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        name: &DisplayName,
+    ) -> Result<Decision<OrganizationDetails>, CoreError> {
+        OrganizationLifecycle {
+            organizations: organization_repository,
+            teams: team_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            identifiers: directory_repository,
+            audit: audit_repository,
+        }
+        .rename(caller, organization, name)
+        .await
+    }
+
+    #[transactional(organization, team, quota, creation, directory, audit)]
+    async fn remove_organization(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+    ) -> Result<Decision<()>, CoreError> {
+        OrganizationLifecycle {
+            organizations: organization_repository,
+            teams: team_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            identifiers: directory_repository,
+            audit: audit_repository,
+        }
+        .delete(caller, organization)
+        .await
+    }
+
     pub async fn set_organization_member(
         &self,
         caller: &Caller,

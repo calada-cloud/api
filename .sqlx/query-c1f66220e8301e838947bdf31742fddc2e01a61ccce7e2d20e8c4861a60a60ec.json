@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.action, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,\n                   c.storage_mib, c.changes\n            FROM provisioning.pending_creations c\n            JOIN directory.teams t ON t.id = c.team_id\n            JOIN directory.organizations o ON o.id = t.organization_id\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
+  "query": "\n            SELECT c.id, c.action, c.actor_id, c.actor_name,\n                   COALESCE(t.id, c.new_team_id) AS \"team_id!\",\n                   COALESCE(t.name, c.new_team_name) AS \"team_name!\",\n                   o.id AS organization_id, o.name AS organization_name,\n                   c.project_id, c.project_name, c.service_name, c.owner_id,\n                   p.name AS \"owner_name?\", c.cpu_millicores, c.memory_mib, c.storage_mib, c.changes\n            FROM provisioning.pending_creations c\n            LEFT JOIN directory.teams t ON t.id = c.team_id\n            LEFT JOIN directory.people p ON p.id = c.owner_id\n            JOIN directory.organizations o\n                ON o.id = COALESCE(t.organization_id, c.organization_id)\n            WHERE c.created_at < now() - INTERVAL '2 minutes'\n            ORDER BY c.created_at\n            ",
   "describe": {
     "columns": [
       {
@@ -25,12 +25,12 @@
       },
       {
         "ordinal": 4,
-        "name": "team_id",
+        "name": "team_id!",
         "type_info": "Text"
       },
       {
         "ordinal": 5,
-        "name": "team_name",
+        "name": "team_name!",
         "type_info": "Text"
       },
       {
@@ -60,21 +60,31 @@
       },
       {
         "ordinal": 11,
+        "name": "owner_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "owner_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
         "name": "cpu_millicores",
         "type_info": "Int8"
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "memory_mib",
         "type_info": "Int8"
       },
       {
-        "ordinal": 13,
+        "ordinal": 15,
         "name": "storage_mib",
         "type_info": "Int8"
       },
       {
-        "ordinal": 14,
+        "ordinal": 16,
         "name": "changes",
         "type_info": "Jsonb"
       }
@@ -87,18 +97,20 @@
       false,
       false,
       false,
-      false,
-      false,
+      null,
+      null,
       false,
       false,
       false,
       false,
       true,
+      true,
+      false,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "61d3b31216ec5aade2f77bf18c0c816a939b92b22efbd3c35ed244d377e0b2c8"
+  "hash": "c1f66220e8301e838947bdf31742fddc2e01a61ccce7e2d20e8c4861a60a60ec"
 }

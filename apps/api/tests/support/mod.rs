@@ -17,6 +17,7 @@ use calada_core::{
     domain::{
         directory::{Directory, file::DirectoryFile},
         person::{InfraTeam, PersonId},
+        resources::Resources,
     },
     testing::{FakeCluster, with_database},
 };
@@ -41,7 +42,12 @@ pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
         let cluster = FakeCluster::default();
         let marc = PersonId::try_from("marc".to_owned()).unwrap();
         let infra = InfraTeam::from_iter([marc]);
-        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra);
+        let team_quota = Resources {
+            cpu_millicores: 2000,
+            memory_mib: 4 * 1024,
+            storage_mib: 20 * 1024,
+        };
+        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra, team_quota);
         let issuer = FakeIssuer::start().await;
         let state = AppState {
             usecase: usecase.clone(),

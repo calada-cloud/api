@@ -141,14 +141,15 @@ impl ProjectRepository for PgProjectRepository<'_> {
         .await
     }
 
-    async fn exists(&mut self, project: &Identifier) -> Result<bool, CoreError> {
+    async fn delete_of_team(&mut self, team: &Identifier) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
-        sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM directory.projects WHERE id = $1) AS "exists!""#,
-            project.as_str(),
+        sqlx::query!(
+            "DELETE FROM directory.projects WHERE team_id = $1",
+            team.as_str(),
         )
-        .fetch_one(&mut ***tx)
+        .execute(&mut ***tx)
         .await
+        .map(|_| ())
         .map_err(map_sqlx_error)
     }
 

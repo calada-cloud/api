@@ -1,3 +1,4 @@
+pub mod lifecycle;
 pub mod ports;
 pub mod service;
 
@@ -73,6 +74,39 @@ pub fn may_change_members(
     }
 }
 
+pub fn may_create_organizations(caller: &Caller) -> Access {
+    match caller.infra {
+        true => Access::Granted,
+        false => Access::Forbidden,
+    }
+}
+
+pub fn may_rename(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(OrganizationRole::Owner) => Access::Granted,
+        Some(OrganizationRole::Member) => Access::Forbidden,
+        None => Access::Hidden,
+    }
+}
+
+pub fn may_delete(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(OrganizationRole::Owner | OrganizationRole::Member) => Access::Forbidden,
+        None => Access::Hidden,
+    }
+}
+
+pub fn may_create_teams(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(OrganizationRole::Owner) => Access::Granted,
+        Some(OrganizationRole::Member) => Access::Forbidden,
+        None => Access::Hidden,
+    }
+}
+
 pub fn may_list_quotas(caller: &Caller) -> Access {
     match caller.infra {
         true => Access::Granted,
@@ -95,6 +129,53 @@ mod tests {
 
     fn id(id: &str) -> PersonId {
         PersonId::try_from(id.to_owned()).unwrap()
+    }
+
+    fn caller(infra: bool) -> Caller {
+        let person = Person {
+            id: id("olivia"),
+            name: "Olivia Roux".into(),
+        };
+        let team = infra.then(|| person.id.clone());
+        InfraTeam::from_iter(team).identify(person)
+    }
+
+    #[test]
+    fn only_the_infra_team_creates_and_deletes_organizations() {
+        use OrganizationRole::{Member, Owner};
+        assert_eq!(may_create_organizations(&caller(true)), Access::Granted);
+        assert_eq!(may_create_organizations(&caller(false)), Access::Forbidden);
+        for (infra, role, expected) in [
+            (true, None, Access::Granted),
+            (false, Some(Owner), Access::Forbidden),
+            (false, Some(Member), Access::Forbidden),
+            (false, None, Access::Hidden),
+        ] {
+            assert_eq!(
+                may_delete(&caller(infra), role),
+                expected,
+                "{infra} {role:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn owners_rename_their_organization_and_create_its_teams() {
+        use OrganizationRole::{Member, Owner};
+        for (infra, role, expected) in [
+            (true, None, Access::Granted),
+            (false, Some(Owner), Access::Granted),
+            (false, Some(Member), Access::Forbidden),
+            (false, None, Access::Hidden),
+        ] {
+            let caller = caller(infra);
+            assert_eq!(may_rename(&caller, role), expected, "{infra} {role:?}");
+            assert_eq!(
+                may_create_teams(&caller, role),
+                expected,
+                "{infra} {role:?}"
+            );
+        }
     }
 
     #[test]

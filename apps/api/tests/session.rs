@@ -14,7 +14,10 @@ use calada_auth::{
 };
 use calada_core::{
     CaladaUseCase,
-    domain::person::{InfraTeam, PersonId},
+    domain::{
+        person::{InfraTeam, PersonId},
+        resources::Resources,
+    },
     testing::{FakeCluster, with_database},
 };
 use calada_handlers::AppState;
@@ -31,6 +34,7 @@ fn api(pool: &PgPool, issuer: &FakeIssuer) -> Router {
             pool.clone(),
             FakeCluster::default().platform(),
             InfraTeam::from_iter([marc]),
+            Resources::default(),
         ),
         verifier: verifier.unwrap(),
     };

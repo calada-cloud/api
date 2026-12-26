@@ -28,10 +28,10 @@ pub trait ProjectRepository: Send {
         team: &Identifier,
     ) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
 
-    fn exists(
+    fn delete_of_team(
         &mut self,
-        project: &Identifier,
-    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+        team: &Identifier,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn insert(
         &mut self,

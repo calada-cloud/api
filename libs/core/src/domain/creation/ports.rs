@@ -14,6 +14,18 @@ pub trait CreationRepository: Send {
     /// `false` when it was already removed.
     fn remove(&mut self, id: Uuid) -> impl Future<Output = Result<bool, CoreError>> + Send;
 
+    /// Whether anything is being created in the team.
+    fn is_creating_in(
+        &mut self,
+        team: &Identifier,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
+    /// Whether a team is being created in the organization.
+    fn is_founding_in(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
     /// The databases of the team that are being created, with their project.
     fn databases_of(
         &mut self,

@@ -3,7 +3,7 @@ use calada_macros::transactional;
 
 use super::CaladaUseCase;
 use crate::domain::{
-    creation::{CreationOutcome, Decision, PendingCreation, ports::CreationRepository},
+    creation::{CreationOutcome, Decision, PendingCreation, Subject, ports::CreationRepository},
     identifier::Identifier,
     person::{Caller, PersonId},
     project::{
@@ -53,12 +53,12 @@ impl CaladaUseCase {
     }
 
     async fn settle_abandoned(&self, creation: &PendingCreation) -> Result<(), CoreError> {
-        let outcome = match &creation.database {
-            None => {
+        let outcome = match &creation.subject {
+            Subject::Project | Subject::Team(_) => {
                 let platform = &self.platform;
                 ProjectSpaces::outcome(platform, &creation.project.id, creation.id).await?
             }
-            Some(database) => {
+            Subject::Database(database) => {
                 let project = self
                     .project(&creation.project.id, &creation.actor.id)
                     .await?;
@@ -73,7 +73,7 @@ impl CaladaUseCase {
         self.settle(creation, outcome).await.map(|_| ())
     }
 
-    #[transactional(team, project, creation, audit)]
+    #[transactional(team, creation, directory, audit)]
     async fn reserve_project(
         &self,
         caller: &Caller,
@@ -81,22 +81,25 @@ impl CaladaUseCase {
     ) -> Result<Decision<ReservedProject>, CoreError> {
         ProjectService {
             teams: team_repository,
-            projects: project_repository,
             creations: creation_repository,
+            identifiers: directory_repository,
             audit: audit_repository,
         }
         .reserve(caller, command)
         .await
     }
 
-    #[transactional(project, creation, audit)]
+    #[transactional(organization, team, project, quota, creation, audit)]
     pub(super) async fn settle(
         &self,
         creation: &PendingCreation,
         outcome: CreationOutcome,
     ) -> Result<Decision<()>, CoreError> {
         SettlementService {
+            organizations: organization_repository,
+            teams: team_repository,
             projects: project_repository,
+            quotas: quota_repository,
             creations: creation_repository,
             audit: audit_repository,
         }

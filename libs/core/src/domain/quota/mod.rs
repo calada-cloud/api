@@ -111,7 +111,11 @@ fn check_usage(
 }
 
 /// `available` is what `holder` has not given yet.
-fn check_growth(added: Resources, available: Resources, holder: &str) -> Result<(), CoreError> {
+pub(crate) fn check_growth(
+    added: Resources,
+    available: Resources,
+    holder: &str,
+) -> Result<(), CoreError> {
     let missing = added.minus(available);
     if missing == Resources::default() {
         return Ok(());

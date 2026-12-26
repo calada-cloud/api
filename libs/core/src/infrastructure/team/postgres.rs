@@ -192,8 +192,39 @@ impl TeamRepository for PgTeamRepository<'_> {
         )
         .fetch_optional(&mut ***tx)
         .await
+        .map_err(map_sqlx_error)?
+        .map(|_| ())
+        .ok_or(CoreError::NotFound)
+    }
+
+    async fn insert(&mut self, team: &Team) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "INSERT INTO directory.teams (id, organization_id, name) VALUES ($1, $2, $3)",
+            team.id.as_str(),
+            team.organization.id.as_str(),
+            team.name,
+        )
+        .execute(&mut ***tx)
+        .await
         .map(|_| ())
         .map_err(map_sqlx_error)
+    }
+
+    async fn delete(&mut self, team: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "DELETE FROM directory.members WHERE team_id = $1",
+            team.as_str()
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        sqlx::query!("DELETE FROM directory.teams WHERE id = $1", team.as_str())
+            .execute(&mut ***tx)
+            .await
+            .map(|_| ())
+            .map_err(map_sqlx_error)
     }
 
     async fn has_other_owner(

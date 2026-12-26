@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{collections::HashSet, fmt};
 
 use thiserror::Error;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -32,6 +32,67 @@ pub enum InvalidName {
 impl Identifier {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    fn suffixed(&self, number: usize) -> Self {
+        let suffix = format!("-{number}");
+        let kept = self.0.len().min(IDENTIFIER_MAX_LENGTH - suffix.len());
+        let base = self.0[..kept].trim_end_matches('-');
+        Self(format!("{base}{suffix}"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Identified {
+    Organization,
+    Team,
+    Project,
+}
+
+impl Identified {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Organization => "organization",
+            Self::Team => "team",
+            Self::Project => "project",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Identifiers {
+    pub held: Vec<(Identifier, String)>,
+    pub used: HashSet<Identifier>,
+}
+
+impl Identifiers {
+    pub fn is_taken(
+        &self,
+        kind: Identified,
+        name: &DisplayName,
+        except: Option<&Identifier>,
+    ) -> bool {
+        let wanted = name.identifier();
+        let mut held = self.held.iter();
+        held.any(|(id, held)| {
+            let same_identifier = kind != Identified::Organization && id == wanted;
+            Some(id) != except && (same_identifier || slug_of(held) == wanted.as_str())
+        })
+    }
+
+    pub fn first_unused(&self, name: &DisplayName) -> Identifier {
+        let wanted = name.identifier();
+        if !self.used.contains(wanted) {
+            return wanted.clone();
+        }
+        let mut number = 2;
+        loop {
+            let candidate = wanted.suffixed(number);
+            if !self.used.contains(&candidate) {
+                return candidate;
+            }
+            number += 1;
+        }
     }
 }
 
@@ -129,6 +190,53 @@ mod tests {
         ] {
             assert_eq!(DisplayName::try_from(name), Err(problem));
         }
+    }
+
+    fn name(name: &str) -> DisplayName {
+        DisplayName::try_from(name.to_owned()).unwrap()
+    }
+
+    fn identifiers(held: &[(&str, &str)], used: &[&str]) -> Identifiers {
+        let id = |id: &str| Identifier::try_from(id.to_owned()).unwrap();
+        Identifiers {
+            held: held
+                .iter()
+                .map(|(held, name)| (id(held), (*name).to_owned()))
+                .collect(),
+            used: used.iter().map(|used| id(used)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_used_identifier_is_never_given_twice() {
+        for (used, expected) in [
+            (vec![], "atelier"),
+            (vec!["atelier"], "atelier-2"),
+            (vec!["atelier", "atelier-2", "atelier-3"], "atelier-4"),
+        ] {
+            let found = identifiers(&[], &used).first_unused(&name("Atelier"));
+            assert_eq!(found.as_str(), expected);
+        }
+    }
+
+    #[test]
+    fn a_suffix_fits_in_an_identifier() {
+        let long = format!("{}-b", "a".repeat(60));
+        let found = identifiers(&[], &[&long]).first_unused(&name(&long));
+        assert_eq!(found.as_str(), format!("{}-2", "a".repeat(60)));
+        assert!(Identifier::try_from(found.to_string()).is_ok());
+    }
+
+    #[test]
+    fn a_name_is_taken_by_what_still_has_it() {
+        let organizations = identifiers(&[("atelier", "Exemple Labo")], &["atelier"]);
+        let taken = |kind, wanted: &str| organizations.is_taken(kind, &name(wanted), None);
+        assert!(taken(Identified::Organization, "EXEMPLE labo"));
+        assert!(!taken(Identified::Organization, "Atelier"));
+        assert!(taken(Identified::Team, "Atelier"));
+        let own = Identifier::try_from("atelier".to_owned()).unwrap();
+        let wanted = name("Exemple Labo");
+        assert!(!organizations.is_taken(Identified::Organization, &wanted, Some(&own)));
     }
 
     #[test]

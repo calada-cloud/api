@@ -77,7 +77,10 @@ mod tests {
     };
     use calada_core::{
         CaladaUseCase,
-        domain::person::{InfraTeam, PersonId},
+        domain::{
+            person::{InfraTeam, PersonId},
+            resources::Resources,
+        },
         testing::FakeCluster,
     };
     use serde_json::{Value, json};
@@ -100,6 +103,7 @@ mod tests {
                     pool,
                     FakeCluster::default().platform(),
                     InfraTeam::from_iter([marc]),
+                    Resources::default(),
                 ),
                 verifier: FerrisKeyVerifier::new(issuer, AUDIENCE, KeyRefresh::default()).unwrap(),
             },
