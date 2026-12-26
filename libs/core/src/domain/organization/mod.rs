@@ -2,12 +2,28 @@ pub mod ports;
 
 use thiserror::Error;
 
-use super::{person::Caller, team::Access};
+use super::{
+    person::{Caller, Person},
+    team::{Access, Organization},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrganizationRole {
     Owner,
     Member,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrganizationMember {
+    pub person: Person,
+    pub role: OrganizationRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrganizationDetails {
+    pub organization: Organization,
+    pub role: Option<OrganizationRole>,
+    pub members: Vec<OrganizationMember>,
 }
 
 #[derive(Debug, PartialEq, Eq, Error)]

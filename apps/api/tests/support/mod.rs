@@ -110,6 +110,16 @@ impl Platform {
         self.send(who, Method::DELETE, path, None).await
     }
 
+    pub async fn get_as(&self, who: &str, name: &str, path: &str) -> (StatusCode, Value) {
+        let (given, family) = name.split_once(' ').unwrap();
+        let mut claims = self.issuer.claims(who);
+        claims["given_name"] = json!(given);
+        claims["family_name"] = json!(family);
+        claims["preferred_username"] = json!(who);
+        let token = self.issuer.key.sign(&claims);
+        self.request(&token, Method::GET, path, None).await
+    }
+
     pub async fn get_without_token(&self, path: &str) -> (StatusCode, Value) {
         let request = Request::get(format!("/api/v1{path}"))
             .body(Body::empty())
@@ -130,6 +140,16 @@ impl Platform {
         body: Option<Value>,
     ) -> (StatusCode, Value) {
         let token = self.issuer.token(who);
+        self.request(&token, method, path, body).await
+    }
+
+    async fn request(
+        &self,
+        token: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let body = body.map(|body| body.to_string()).unwrap_or_default();
         let request = Request::builder()
             .method(method.clone())

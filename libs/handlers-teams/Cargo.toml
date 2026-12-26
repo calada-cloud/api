@@ -1,0 +1,18 @@
+[package]
+name = "calada-handlers-teams"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+axum-extra.workspace = true
+calada-core.workspace = true
+calada-handlers.workspace = true
+serde.workspace = true
+utoipa.workspace = true
+
+[lints]
+workspace = true

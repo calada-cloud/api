@@ -11,6 +11,7 @@ axum.workspace = true
 axum-extra.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
+calada-handlers-teams.workspace = true
 serde.workspace = true
 utoipa.workspace = true
 

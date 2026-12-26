@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (SELECT 1 FROM directory.members WHERE person_id = $1 AND role = 'owner')\n                OR EXISTS (SELECT 1 FROM directory.organization_members WHERE person_id = $1 AND role = 'owner')\n                AS \"owns!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owns!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "731c869a8a041b5a8395c9d096ea2725b28ab44d4b8dd384bddbfae332065dd1"
+}

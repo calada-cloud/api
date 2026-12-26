@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT t.id, t.name, o.id AS organization_id, o.name AS organization_name, m.role AS \"role?\"\n            FROM directory.teams t\n            JOIN directory.organizations o ON o.id = t.organization_id\n            LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $2\n            WHERE $1::text IS NULL OR t.id = $1\n            ORDER BY t.name COLLATE \"und-x-icu\", t.id\n            ",
+  "query": "\n            SELECT t.id, t.name, o.id AS organization_id, o.name AS organization_name, m.role AS \"role?\"\n            FROM directory.teams t\n            JOIN directory.organizations o ON o.id = t.organization_id\n            LEFT JOIN directory.members m ON m.team_id = t.id AND m.person_id = $2\n            WHERE ($1::text IS NULL OR t.id = $1) AND ($3::text IS NULL OR t.organization_id = $3)\n            ORDER BY t.name COLLATE \"und-x-icu\", t.id\n            ",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,7 @@
     "parameters": {
       "Left": [
         "Text",
+        "Text",
         "Text"
       ]
     },
@@ -43,5 +44,5 @@
       false
     ]
   },
-  "hash": "eb35763f113f7d4655711a03430bca1a28b9fed9a3e32e200b2fb9cd92e64383"
+  "hash": "4903852e5bedcb89dac6a9847cca5902f61d375a90fa55dd84f236e0cefe9ad7"
 }

@@ -5,6 +5,7 @@ use std::{collections::HashSet, fmt};
 use thiserror::Error;
 
 const ID_MAX_LENGTH: usize = 253;
+const SEARCH_MAX_LENGTH: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PersonId(String);
@@ -41,6 +42,30 @@ impl fmt::Display for PersonId {
 pub struct Person {
     pub id: PersonId,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeopleSearch(String);
+
+#[derive(Debug, PartialEq, Eq, Error)]
+#[error("Use at most {SEARCH_MAX_LENGTH} characters, without the NUL character.")]
+pub struct InvalidPeopleSearch;
+
+impl PeopleSearch {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for PeopleSearch {
+    type Error = InvalidPeopleSearch;
+
+    fn try_from(search: String) -> Result<Self, Self::Error> {
+        if search.contains('\0') || search.chars().count() > SEARCH_MAX_LENGTH {
+            return Err(InvalidPeopleSearch);
+        }
+        Ok(Self(search))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

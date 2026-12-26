@@ -21,6 +21,7 @@ calada-handlers-platform.workspace = true
 calada-handlers-projects.workspace = true
 calada-handlers-quotas.workspace = true
 calada-handlers-services.workspace = true
+calada-handlers-teams.workspace = true
 clap.workspace = true
 dotenvy.workspace = true
 jiff.workspace = true

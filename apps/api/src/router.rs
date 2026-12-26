@@ -9,6 +9,7 @@ use calada_handlers_platform as platform;
 use calada_handlers_projects as projects;
 use calada_handlers_quotas as quotas;
 use calada_handlers_services as services;
+use calada_handlers_teams as teams;
 use tower_http::{
     cors::{AllowHeaders, AllowMethods, CorsLayer},
     trace::{DefaultOnResponse, TraceLayer},
@@ -31,6 +32,7 @@ pub fn router(state: AppState, allowed_origins: &[String]) -> anyhow::Result<Rou
     let signed_in = identity::router()
         .merge(catalog::router())
         .merge(organizations::router())
+        .merge(teams::router())
         .merge(projects::router())
         .merge(services::router())
         .merge(quotas::router())

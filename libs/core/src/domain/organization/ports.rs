@@ -1,6 +1,6 @@
 use calada_common::CoreError;
 
-use super::OrganizationRole;
+use super::{OrganizationMember, OrganizationRole};
 use crate::domain::{
     identifier::Identifier,
     person::{Caller, PersonId},
@@ -19,4 +19,10 @@ pub trait OrganizationRepository: Send {
         organization: &Identifier,
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<(Organization, Option<OrganizationRole>)>, CoreError>> + Send;
+
+    /// Sorted by name.
+    fn members(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<Vec<OrganizationMember>, CoreError>> + Send;
 }

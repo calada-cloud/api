@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO directory.people (id, name, signed_in_at) VALUES ($1, $2, now())\n            ON CONFLICT (id) DO UPDATE\n            SET name = excluded.name, signed_in_at = coalesce(people.signed_in_at, excluded.signed_in_at)\n            WHERE people.name <> excluded.name OR people.signed_in_at IS NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2546915306d463fb12be4004536f87aff35a9b3a16cdda025655a8d416ecb19d"
+}

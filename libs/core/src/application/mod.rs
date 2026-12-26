@@ -6,6 +6,7 @@ mod platform;
 mod project;
 mod quota;
 mod service;
+mod team;
 
 use std::{collections::HashMap, sync::Arc};
 
