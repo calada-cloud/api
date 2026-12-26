@@ -62,7 +62,9 @@ pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
 }
 
 pub fn teams() -> Value {
-    json!([{"id": "exemple", "name": "Exemple", "teams": [
+    json!([{"id": "exemple", "name": "Exemple",
+        "quota": {"cpu": "32", "memory": "128Gi", "storage": "2Ti"},
+        "teams": [
         {
             "id": "produit-web", "name": "Produit web",
             "members": [

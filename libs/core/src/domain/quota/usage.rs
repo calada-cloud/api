@@ -93,6 +93,10 @@ impl TeamUsage {
             .fold(Resources::default(), Resources::plus)
     }
 
+    pub fn existing(&self) -> usize {
+        self.existing.len()
+    }
+
     pub fn find(&self, project: &Identifier, name: &Identifier) -> Option<&Database> {
         find(&self.existing, project, name)
     }

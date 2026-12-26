@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.organization_limits\n            WHERE organization_id = $1 FOR UPDATE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cpu_millicores",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "memory_mib",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "storage_mib",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c4102e9abbe6c20421c0b70c3e6c328fc728c1ed0646771db288ed6102b4fb4a"
+}

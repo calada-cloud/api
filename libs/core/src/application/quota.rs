@@ -3,16 +3,18 @@ use calada_macros::transactional;
 
 use super::CaladaUseCase;
 use crate::domain::{
-    creation::{Decision, ports::CreationRepository},
+    creation::Decision,
     identifier::Identifier,
+    organization::{may_list_quotas, ports::OrganizationRepository},
     person::Caller,
-    project::ports::ProjectRepository,
     quota::{
-        Rule, RuleChange, TeamQuota, ports::QuotaRepository, service::QuotaChange, usage::TeamUsage,
+        OrganizationQuota, Rule, RuleChange, TeamQuota,
+        ports::QuotaRepository,
+        service::{QuotaChange, team_quotas},
+        usage::TeamUsage,
     },
     resources::Resources,
-    service::{Inventory, ports::Databases},
-    team::{Team, ports::TeamRepository},
+    team::{Team, may_see_organization, may_see_team, ports::TeamRepository},
 };
 
 impl CaladaUseCase {
@@ -20,7 +22,26 @@ impl CaladaUseCase {
         if !caller.infra {
             return Err(CoreError::Forbidden);
         }
-        self.every_quota(caller).await
+        self.every_quota().await
+    }
+
+    pub async fn list_organization_quotas(
+        &self,
+        caller: &Caller,
+    ) -> Result<Vec<OrganizationQuota>, CoreError> {
+        may_list_quotas(caller).into_result()?;
+        self.every_organization_quota(caller).await
+    }
+
+    pub async fn set_organization_quota(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        limit: Resources,
+    ) -> Result<OrganizationQuota, CoreError> {
+        self.change_organization_limit(caller, organization, limit)
+            .await?
+            .into_result()
     }
 
     pub async fn get_quota(
@@ -55,17 +76,16 @@ impl CaladaUseCase {
         self.change_rule(caller, team, change).await?.into_result()
     }
 
-    #[transactional(team)]
-    pub(super) async fn visible_team(
-        &self,
-        caller: &Caller,
-        team: &Identifier,
-    ) -> Result<Team, CoreError> {
+    #[transactional(team, organization)]
+    async fn visible_team(&self, caller: &Caller, team: &Identifier) -> Result<Team, CoreError> {
         let found = team_repository.find(team, &caller.person.id).await?;
-        found
-            .filter(|(_, role)| caller.infra || role.is_some())
-            .map(|(team, _)| team)
-            .ok_or(CoreError::NotFound)
+        let (team, role) = found.ok_or(CoreError::NotFound)?;
+        let found = organization_repository
+            .find(&team.organization.id, &caller.person.id)
+            .await?;
+        let organization_role = found.and_then(|(_, role)| role);
+        may_see_team(caller, role, organization_role).into_result()?;
+        Ok(team)
     }
 
     #[transactional(quota)]
@@ -86,40 +106,77 @@ impl CaladaUseCase {
     }
 
     #[transactional(team, quota, creation, project)]
-    async fn every_quota(&self, caller: &Caller) -> Result<Vec<TeamQuota>, CoreError> {
-        let mut quotas = Vec::new();
-        for team in team_repository.list().await? {
-            let pending = creation_repository.databases_of(&team.id).await?;
-            let limit = quota_repository.limit(&team.id).await?;
-            quotas.push((team, limit, pending));
-        }
-        let projects = project_repository.list(caller).await?;
-        let mut inventory = self.platform.inventory(&projects).await?;
-        let quotas = quotas.into_iter().map(|(team, limit, pending)| {
-            let is_ours = |project: &Identifier| {
-                let mut projects = projects.iter();
-                projects.any(|found| found.id == *project && found.team.id == team.id)
-            };
-            let ours = Inventory {
-                databases: inventory
-                    .databases
-                    .extract_if(.., |database| is_ours(&database.project))
-                    .collect(),
-                deleted: inventory
-                    .deleted
-                    .extract_if(.., |database| is_ours(&database.project))
-                    .collect(),
-            };
-            TeamQuota {
-                usage: TeamUsage::from_inventory(ours, pending),
-                team,
-                limit,
-            }
-        });
-        Ok(quotas.collect())
+    async fn every_quota(&self) -> Result<Vec<TeamQuota>, CoreError> {
+        team_quotas(
+            team_repository.list().await?,
+            &mut quota_repository,
+            &mut creation_repository,
+            &mut project_repository,
+            &self.platform,
+        )
+        .await
     }
 
-    #[transactional(team, project, quota, creation, audit)]
+    #[transactional(organization, team, quota, creation, project)]
+    pub async fn get_organization_quota(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+    ) -> Result<OrganizationQuota, CoreError> {
+        let found = organization_repository
+            .find(organization, &caller.person.id)
+            .await?;
+        let (organization, role) = found.ok_or(CoreError::NotFound)?;
+        may_see_organization(caller, role).into_result()?;
+        let mut teams = team_repository.list().await?;
+        teams.retain(|team| team.organization.id == organization.id);
+        let teams = team_quotas(
+            teams,
+            &mut quota_repository,
+            &mut creation_repository,
+            &mut project_repository,
+            &self.platform,
+        )
+        .await?;
+        Ok(OrganizationQuota {
+            limit: quota_repository
+                .organization_limit(&organization.id)
+                .await?,
+            organization,
+            teams,
+        })
+    }
+
+    #[transactional(organization, team, quota, creation, project)]
+    async fn every_organization_quota(
+        &self,
+        caller: &Caller,
+    ) -> Result<Vec<OrganizationQuota>, CoreError> {
+        let organizations = organization_repository.list(caller).await?;
+        let mut teams = team_quotas(
+            team_repository.list().await?,
+            &mut quota_repository,
+            &mut creation_repository,
+            &mut project_repository,
+            &self.platform,
+        )
+        .await?;
+        let mut quotas = Vec::new();
+        for (organization, _) in organizations {
+            let limit = quota_repository
+                .organization_limit(&organization.id)
+                .await?;
+            let is_ours = |quota: &mut TeamQuota| quota.team.organization.id == organization.id;
+            quotas.push(OrganizationQuota {
+                teams: teams.extract_if(.., is_ours).collect(),
+                organization,
+                limit,
+            });
+        }
+        Ok(quotas)
+    }
+
+    #[transactional(organization, team, project, quota, creation, audit)]
     async fn change_limit(
         &self,
         caller: &Caller,
@@ -127,6 +184,7 @@ impl CaladaUseCase {
         limit: Resources,
     ) -> Result<Decision<TeamQuota>, CoreError> {
         QuotaChange {
+            organizations: organization_repository,
             teams: team_repository,
             projects: project_repository,
             quotas: quota_repository,
@@ -138,7 +196,7 @@ impl CaladaUseCase {
         .await
     }
 
-    #[transactional(team, project, quota, creation, audit)]
+    #[transactional(organization, team, project, quota, creation, audit)]
     async fn change_rule(
         &self,
         caller: &Caller,
@@ -146,6 +204,7 @@ impl CaladaUseCase {
         change: RuleChange,
     ) -> Result<Decision<Rule>, CoreError> {
         QuotaChange {
+            organizations: organization_repository,
             teams: team_repository,
             projects: project_repository,
             quotas: quota_repository,
@@ -154,6 +213,26 @@ impl CaladaUseCase {
             platform: &self.platform,
         }
         .set_rule(caller, team, change)
+        .await
+    }
+
+    #[transactional(organization, team, project, quota, creation, audit)]
+    async fn change_organization_limit(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        limit: Resources,
+    ) -> Result<Decision<OrganizationQuota>, CoreError> {
+        QuotaChange {
+            organizations: organization_repository,
+            teams: team_repository,
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            platform: &self.platform,
+        }
+        .set_organization_limit(caller, organization, limit)
         .await
     }
 }

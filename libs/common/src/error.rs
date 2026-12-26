@@ -113,7 +113,7 @@ pub struct ErrorDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub requested: Option<OneResource>,
-    /// What the team uses
+    /// What the team uses, or what the teams of the organization received
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub used: Option<ResourcesTotal>,
@@ -124,7 +124,7 @@ pub struct ErrorDetails {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct CapacityShortage {
-    /// What the platform has not given to any team yet
+    /// What the organization has not given to any team yet, or the platform to any organization
     pub available: ResourcesTotal,
     pub requested: ResourcesTotal,
     pub missing: ResourcesTotal,

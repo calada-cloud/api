@@ -19,6 +19,7 @@ pub struct Directory {
 pub struct DirectoryOrganization {
     pub organization: Organization,
     pub members: Vec<(Person, OrganizationRole)>,
+    pub quota: Option<Resources>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

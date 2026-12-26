@@ -58,3 +58,18 @@ pub fn may_read_audit(caller: &Caller, role: Option<OrganizationRole>) -> Access
         None => Access::Hidden,
     }
 }
+
+pub fn may_list_quotas(caller: &Caller) -> Access {
+    match caller.infra {
+        true => Access::Granted,
+        false => Access::Forbidden,
+    }
+}
+
+pub fn may_change_quota(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(OrganizationRole::Owner | OrganizationRole::Member) => Access::Forbidden,
+        None => Access::Hidden,
+    }
+}

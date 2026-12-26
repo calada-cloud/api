@@ -106,8 +106,8 @@ impl AuditRepository for PgAuditRepository<'_> {
             entry.actor.name,
             entry.action.as_str(),
             outcome,
-            entry.team.id.as_str(),
-            entry.team.name,
+            entry.team.map(|team| team.id.as_str()),
+            entry.team.map(|team| team.name.as_str()),
             entry.project.map(|project| project.id.as_str()),
             entry.project.map(|project| project.name.as_str()),
             changes,
@@ -116,8 +116,8 @@ impl AuditRepository for PgAuditRepository<'_> {
             beneficiary.map(|beneficiary| beneficiary.kind().as_str()),
             beneficiary.map(Beneficiary::id),
             entry.beneficiary.map(|found| found.name),
-            entry.team.organization.id.as_str(),
-            entry.team.organization.name,
+            entry.organization.id.as_str(),
+            entry.organization.name,
         )
         .execute(&mut ***tx)
         .await

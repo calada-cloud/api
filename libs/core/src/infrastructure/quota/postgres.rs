@@ -44,17 +44,47 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         })
     }
 
-    async fn lock_every_limit(&mut self) -> Result<Resources, CoreError> {
+    async fn lock_every_limit(&mut self) -> Result<(), CoreError> {
         self.wait_at_most_5_seconds().await?;
         let mut tx = self.tx.lock().await;
         // The creations lock the row of their team, which this mode lets them do.
         sqlx::query!("LOCK TABLE quotas.limits IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut ***tx)
             .await
+            .map(|_| ())
+            .map_err(map_sqlx_error)
+    }
+
+    async fn lock_organization(
+        &mut self,
+        organization: &Identifier,
+    ) -> Result<Resources, CoreError> {
+        self.wait_at_most_5_seconds().await?;
+        let mut tx = self.tx.lock().await;
+        sqlx::query_as!(
+            Resources,
+            r#"
+            SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.organization_limits
+            WHERE organization_id = $1 FOR UPDATE
+            "#,
+            organization.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .ok_or_else(|| invalid_row(format!("the organization {organization} has no quota")))
+    }
+
+    async fn lock_every_organization_limit(&mut self) -> Result<Resources, CoreError> {
+        self.wait_at_most_5_seconds().await?;
+        let mut tx = self.tx.lock().await;
+        sqlx::query!("LOCK TABLE quotas.organization_limits IN SHARE ROW EXCLUSIVE MODE")
+            .execute(&mut ***tx)
+            .await
             .map_err(map_sqlx_error)?;
         let every = sqlx::query_as!(
             Resources,
-            "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.limits"
+            "SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.organization_limits"
         )
         .fetch_all(&mut ***tx)
         .await
@@ -62,6 +92,68 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         Ok(every
             .into_iter()
             .fold(Resources::default(), Resources::plus))
+    }
+
+    async fn given(&mut self, organization: &Identifier) -> Result<Resources, CoreError> {
+        let mut tx = self.tx.lock().await;
+        let limits = sqlx::query_as!(
+            Resources,
+            r#"
+            SELECT l.cpu_millicores, l.memory_mib, l.storage_mib
+            FROM quotas.limits l
+            JOIN directory.teams t ON t.id = l.team_id
+            WHERE t.organization_id = $1
+            "#,
+            organization.as_str(),
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(limits
+            .into_iter()
+            .fold(Resources::default(), Resources::plus))
+    }
+
+    async fn organization_limit(
+        &mut self,
+        organization: &Identifier,
+    ) -> Result<Resources, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_as!(
+            Resources,
+            r#"
+            SELECT cpu_millicores, memory_mib, storage_mib FROM quotas.organization_limits
+            WHERE organization_id = $1
+            "#,
+            organization.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .ok_or_else(|| invalid_row(format!("the organization {organization} has no quota")))
+    }
+
+    async fn set_organization_limit(
+        &mut self,
+        organization: &Identifier,
+        limit: Resources,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            UPDATE quotas.organization_limits
+            SET cpu_millicores = $2, memory_mib = $3, storage_mib = $4
+            WHERE organization_id = $1
+            "#,
+            organization.as_str(),
+            limit.cpu_millicores,
+            limit.memory_mib,
+            limit.storage_mib,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
     }
 
     async fn limit(&mut self, team: &Identifier) -> Result<Resources, CoreError> {

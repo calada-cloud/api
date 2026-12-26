@@ -8,6 +8,9 @@ organizations:
     # Optional: owner or member. The members of its teams are members of the organization.
     members:
       - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
+    # Optional: what the teams share. It cannot be under the sum of their quotas. Without it, the current
+    # one stays, raised to that sum when it is lower.
+    quota: {cpu: '32', memory: 128Gi, storage: 2Ti}
     teams:
       - id: produit-web
         name: Produit web

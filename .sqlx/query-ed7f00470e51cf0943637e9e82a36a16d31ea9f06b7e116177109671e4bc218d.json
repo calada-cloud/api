@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE quotas.organization_limits\n            SET cpu_millicores = $2, memory_mib = $3, storage_mib = $4\n            WHERE organization_id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed7f00470e51cf0943637e9e82a36a16d31ea9f06b7e116177109671e4bc218d"
+}

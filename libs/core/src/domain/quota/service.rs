@@ -2,22 +2,64 @@ use calada_common::CoreError;
 use uuid::Uuid;
 
 use super::{
-    Rule, RuleChange, TeamQuota, check_growth, check_usage, ports::QuotaRepository,
-    usage::TeamUsage,
+    OrganizationQuota, Rule, RuleChange, TeamQuota, check_growth, check_usage,
+    ports::QuotaRepository, usage::TeamUsage,
 };
 use crate::domain::{
     audit::{AuditAction, AuditEntry, AuditOutcome, Change, ports::AuditRepository},
     creation::{Decision, ports::CreationRepository},
     identifier::Identifier,
+    organization::{self, ports::OrganizationRepository},
     person::Caller,
     platform::{self, ports::Machines},
     project::ports::ProjectRepository,
     resources::Resources,
-    service::ports::Databases,
-    team::{Team, may_change_quotas, ports::TeamRepository},
+    service::{Inventory, ports::Databases},
+    team::{Organization, Role, Team, may_change_quotas, ports::TeamRepository},
 };
 
-pub struct QuotaChange<'a, T, P, Q, C, A, K> {
+pub async fn team_quotas(
+    teams: Vec<Team>,
+    quotas: &mut impl QuotaRepository,
+    creations: &mut impl CreationRepository,
+    projects: &mut impl ProjectRepository,
+    databases: &impl Databases,
+) -> Result<Vec<TeamQuota>, CoreError> {
+    let mut read = Vec::new();
+    for team in teams {
+        let pending = creations.databases_of(&team.id).await?;
+        let limit = quotas.limit(&team.id).await?;
+        read.push((team, limit, pending));
+    }
+    let mut projects = projects.every().await?;
+    projects.retain(|project| read.iter().any(|(team, ..)| team.id == project.team.id));
+    let mut inventory = databases.inventory(&projects).await?;
+    let quotas = read.into_iter().map(|(team, limit, pending)| {
+        let is_ours = |project: &Identifier| {
+            let mut projects = projects.iter();
+            projects.any(|found| found.id == *project && found.team.id == team.id)
+        };
+        let ours = Inventory {
+            databases: inventory
+                .databases
+                .extract_if(.., |database| is_ours(&database.project))
+                .collect(),
+            deleted: inventory
+                .deleted
+                .extract_if(.., |database| is_ours(&database.project))
+                .collect(),
+        };
+        TeamQuota {
+            usage: TeamUsage::from_inventory(ours, pending),
+            team,
+            limit,
+        }
+    });
+    Ok(quotas.collect())
+}
+
+pub struct QuotaChange<'a, O, T, P, Q, C, A, K> {
+    pub organizations: O,
     pub teams: T,
     pub projects: P,
     pub quotas: Q,
@@ -26,8 +68,9 @@ pub struct QuotaChange<'a, T, P, Q, C, A, K> {
     pub platform: &'a K,
 }
 
-impl<T, P, Q, C, A, K> QuotaChange<'_, T, P, Q, C, A, K>
+impl<O, T, P, Q, C, A, K> QuotaChange<'_, O, T, P, Q, C, A, K>
 where
+    O: OrganizationRepository,
     T: TeamRepository,
     P: ProjectRepository,
     Q: QuotaRepository,
@@ -45,12 +88,14 @@ where
             return Ok(Decision::Refused(CoreError::NotFound));
         };
         let mut changes = limit_changes(None, limit);
-        let result = match may_change_quotas(caller, role).into_result() {
+        let result = match self.may_change(caller, &team, role).await? {
             Ok(()) => self.replace_limit(&team, limit, &mut changes).await,
             Err(refusal) => Err(refusal),
         };
         let action = AuditAction::QuotaUpdate;
-        self.record(caller, &team, action, &changes, result).await
+        let organization = &team.organization;
+        self.record(caller, organization, Some(&team), action, &changes, result)
+            .await
     }
 
     pub async fn set_rule(
@@ -63,12 +108,53 @@ where
             return Ok(Decision::Refused(CoreError::NotFound));
         };
         let mut changes = change.requested();
-        let result = match may_change_quotas(caller, role).into_result() {
+        let result = match self.may_change(caller, &team, role).await? {
             Ok(()) => self.replace_rule(&team, change, &mut changes).await,
             Err(refusal) => Err(refusal),
         };
         let action = AuditAction::RuleUpdate;
-        self.record(caller, &team, action, &changes, result).await
+        let organization = &team.organization;
+        self.record(caller, organization, Some(&team), action, &changes, result)
+            .await
+    }
+
+    pub async fn set_organization_limit(
+        mut self,
+        caller: &Caller,
+        organization: &Identifier,
+        limit: Resources,
+    ) -> Result<Decision<OrganizationQuota>, CoreError> {
+        let person = &caller.person.id;
+        let Some((organization, role)) = self.organizations.find(organization, person).await?
+        else {
+            return Ok(Decision::Refused(CoreError::NotFound));
+        };
+        let mut changes = limit_changes(None, limit);
+        let result = match organization::may_change_quota(caller, role).into_result() {
+            Ok(()) => {
+                self.replace_organization_limit(&organization, limit, &mut changes)
+                    .await
+            }
+            Err(refusal) => Err(refusal),
+        };
+        let action = AuditAction::OrganizationQuotaUpdate;
+        self.record(caller, &organization, None, action, &changes, result)
+            .await
+    }
+
+    async fn may_change(
+        &mut self,
+        caller: &Caller,
+        team: &Team,
+        role: Option<Role>,
+    ) -> Result<Result<(), CoreError>, CoreError> {
+        let person = &caller.person.id;
+        let found = self
+            .organizations
+            .find(&team.organization.id, person)
+            .await?;
+        let organization_role = found.and_then(|(_, role)| role);
+        Ok(may_change_quotas(caller, role, organization_role).into_result())
     }
 
     async fn replace_limit(
@@ -77,7 +163,9 @@ where
         limit: Resources,
         changes: &mut Vec<Change>,
     ) -> Result<TeamQuota, CoreError> {
-        let given = self.quotas.lock_every_limit().await?;
+        let organization = &team.organization;
+        let shared = self.quotas.lock_organization(&organization.id).await?;
+        self.quotas.lock_every_limit().await?;
         let current = self.quotas.lock(&team.id).await?.quota;
         *changes = limit_changes(Some(current), limit);
         let usage = TeamUsage::read(
@@ -87,17 +175,55 @@ where
             self.platform,
         )
         .await?;
-        check_usage(current, limit, usage.total())?;
+        check_usage(current, limit, usage.total(), "The team already uses")?;
         let added = limit.minus(current);
         if added != Resources::default() {
-            let capacity = platform::capacity(&self.platform.machines().await?);
-            check_growth(added, capacity.minus(given))?;
+            let given = self.quotas.given(&organization.id).await?;
+            let holder = format!("The organization {}", organization.name);
+            check_growth(added, shared.minus(given), &holder)?;
         }
         self.quotas.set_limit(&team.id, limit).await?;
         Ok(TeamQuota {
             team: team.clone(),
             limit,
             usage,
+        })
+    }
+
+    async fn replace_organization_limit(
+        &mut self,
+        organization: &Organization,
+        limit: Resources,
+        changes: &mut Vec<Change>,
+    ) -> Result<OrganizationQuota, CoreError> {
+        let current = self.quotas.lock_organization(&organization.id).await?;
+        let every = self.quotas.lock_every_organization_limit().await?;
+        *changes = limit_changes(Some(current), limit);
+        let given = self.quotas.given(&organization.id).await?;
+        let already = "The teams of the organization already received";
+        check_usage(current, limit, given, already)?;
+        let added = limit.minus(current);
+        if added != Resources::default() {
+            let capacity = platform::capacity(&self.platform.machines().await?);
+            check_growth(added, capacity.minus(every), "The platform")?;
+        }
+        let mut teams = self.teams.list().await?;
+        teams.retain(|team| team.organization.id == organization.id);
+        let teams = team_quotas(
+            teams,
+            &mut self.quotas,
+            &mut self.creations,
+            &mut self.projects,
+            self.platform,
+        )
+        .await?;
+        self.quotas
+            .set_organization_limit(&organization.id, limit)
+            .await?;
+        Ok(OrganizationQuota {
+            organization: organization.clone(),
+            limit,
+            teams,
         })
     }
 
@@ -118,7 +244,8 @@ where
     async fn record<R>(
         &mut self,
         caller: &Caller,
-        team: &Team,
+        organization: &Organization,
+        team: Option<&Team>,
         action: AuditAction,
         changes: &[Change],
         result: Result<R, CoreError>,
@@ -128,6 +255,7 @@ where
             actor: &caller.person,
             action,
             outcome: AuditOutcome::of(&result),
+            organization,
             team,
             project: None,
             database: None,
