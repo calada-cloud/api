@@ -126,6 +126,7 @@ async fn one_name_has_at_most_one_pending_creation() {
     for (action, kind, service) in [
         ("project.create", "NULL", "NULL"),
         ("service.create", "'database'", "'orders-db'"),
+        ("service.restore", "'database'", "'orders-db'"),
     ] {
         let mut tx = with_a_team(&pool).await;
         let creation = || pending(action, "boutique", kind, service);
@@ -144,6 +145,7 @@ async fn a_pending_creation_names_a_service_only_when_it_creates_one() {
         pending("project.create", "boutique", "'database'", "'orders-db'"),
         pending("service.create", "boutique", "NULL", "NULL"),
         pending("service.create", "boutique", "'database'", "NULL"),
+        pending("service.restore", "boutique", "NULL", "NULL"),
     ] {
         let mut tx = with_a_team(&pool).await;
         assert!(run(&mut tx, &sql).await.is_err(), "{sql}");

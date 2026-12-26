@@ -1,7 +1,7 @@
 use calada_common::CoreError;
 use uuid::Uuid;
 
-use super::{CreateDatabase, name_taken, ports::Databases};
+use super::{Backup, CreateDatabase, RestoreFrom, name_taken, ports::Databases};
 use crate::domain::{
     audit::{AuditOutcome, ports::AuditRepository},
     creation::{Decision, PendingCreation, PendingDatabase, ProjectRef, ports::CreationRepository},
@@ -56,6 +56,7 @@ where
             database: Some(PendingDatabase {
                 name: command.name.clone(),
                 total: command.total(),
+                restored: command.restore_from.is_some(),
             }),
             changes: command.changes(),
         };
@@ -86,6 +87,9 @@ where
             self.databases,
         )
         .await?;
+        if let Some(source) = &command.restore_from {
+            may_be_copied(&usage, &project.id, source, &command.version)?;
+        }
         let name = &command.name;
         if usage.find(&project.id, name).is_some() || usage.is_pending(&project.id, name) {
             return Err(name_taken(name));
@@ -95,5 +99,32 @@ where
             return Err(name_taken(&command.name));
         }
         Ok(())
+    }
+}
+
+fn may_be_copied(
+    usage: &TeamUsage,
+    project: &Identifier,
+    restore: &RestoreFrom,
+    version: &str,
+) -> Result<(), CoreError> {
+    let name = &restore.name;
+    let source = usage.find(project, name).ok_or(CoreError::NotFound)?;
+    if source.version != version {
+        let problem = format!(
+            "A copy has the version of its source: use \"{}\".",
+            source.version
+        );
+        return Err(CoreError::invalid("/version", problem));
+    }
+    match (&source.backup, restore.at) {
+        (Backup::Confirmed(_), None) => Ok(()),
+        (Backup::Confirmed(last), Some(at)) if *last <= at => Ok(()),
+        (_, Some(_)) => Err(CoreError::BackupMissing(format!(
+            "{name} has no confirmed backup at or before this time."
+        ))),
+        (_, None) => Err(CoreError::BackupMissing(format!(
+            "{name} has no confirmed backup."
+        ))),
     }
 }

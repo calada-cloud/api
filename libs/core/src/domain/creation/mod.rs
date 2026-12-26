@@ -28,17 +28,23 @@ pub struct PendingDatabase {
     pub name: Identifier,
     /// All copies included
     pub total: Resources,
+    pub restored: bool,
 }
 
 impl PendingCreation {
+    pub fn action(&self) -> AuditAction {
+        match &self.database {
+            None => AuditAction::ProjectCreate,
+            Some(database) if database.restored => AuditAction::ServiceRestore,
+            Some(_) => AuditAction::ServiceCreate,
+        }
+    }
+
     pub fn audit_entry(&self, outcome: AuditOutcome) -> AuditEntry<'_> {
         AuditEntry {
             id: self.id,
             actor: &self.actor,
-            action: match self.database {
-                None => AuditAction::ProjectCreate,
-                Some(_) => AuditAction::ServiceCreate,
-            },
+            action: self.action(),
             outcome,
             team: &self.team,
             project: Some(&self.project),
