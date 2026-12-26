@@ -111,10 +111,22 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 
 ## In a cluster
 
-[`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`. It needs an image named `calada-api:dev`, which is not published yet, and two objects that it does not contain:
+The image is `ghcr.io/calada-cloud/api`, for `linux/amd64` and `linux/arm64`. Every commit of `main` has a tag with its full SHA, every release `v1.2.3` has the tag `1.2.3`. A tag never moves.
+
+[granit](https://github.com/calada-cloud/granit#installing-a-published-version) has to be installed first. [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`, and needs two objects there that it does not contain:
 
 - a Secret `calada-api` with `DATABASE_URL`;
 - a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`, and `AUTH_PSQL_CLIENT_ID` to let people open databases from their workstation.
+
+Then, with `ref` set to a commit SHA of `main`:
+
+```sh
+ref=<commit SHA>
+curl -sSfL "https://raw.githubusercontent.com/calada-cloud/api/$ref/deploy/calada-api.yaml" \
+  | sed "s|calada-api:dev|ghcr.io/calada-cloud/api:$ref|" | kubectl apply -f -
+```
+
+For a release, use `v1.2.3` in the URL and `1.2.3` as the image tag.
 
 `calada-api migrate` runs before each start. The service account can read and create namespaces, read, create, change and delete `postgreses`, and read and change `deletedservices`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
 
