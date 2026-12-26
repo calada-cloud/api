@@ -5,9 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cnpg=1.31.0
-# No image of granit is published yet: https://github.com/calada-cloud/granit/issues/3
-granit=42dcbbe789418a09666ac011b70d8023bd5e292a
-contracts=e76de0ba58c35d3e8a74ef4743b7948cd43ff696
+granit=a84870e90d88ecedbcff3d999b97c75bdae36006
 k3d=${K3D_CLUSTER:-calada-e2e}
 KUBECONFIG=$(k3d kubeconfig write "$k3d")
 export KUBECONFIG
@@ -53,7 +51,7 @@ download() { # download <file> <url>: kubectl does not retry
 source=https://raw.githubusercontent.com/calada-cloud/granit/$granit
 download cnpg.yaml "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v$cnpg/cnpg-$cnpg.yaml" & cnpg_file=$!
 download postgres.yaml "$source/contract/postgres.yaml" & contract_file=$!
-download deleted-service.yaml "https://raw.githubusercontent.com/calada-cloud/contracts/$contracts/crds/deleted-service.yaml" & deleted_file=$!
+download deleted-service.yaml "$source/contract/deleted-service.yaml" & deleted_file=$!
 download granit.yaml "$source/deploy/granit.yaml" & all $! $cnpg_file $contract_file $deleted_file
 
 image calada-api:dev "${API_IMAGE:-}" . & api=$!
@@ -135,11 +133,14 @@ for action in "get secrets" "list secrets" "delete namespaces" "patch namespaces
   same "the API cannot $action" no "$(kubectl auth can-i $action --all-namespaces --as "$account" 2>/dev/null || true)"
 done
 
-for _ in {1..150}; do
-  seen=$(call "$lea" $services/boutique-db)
-  [[ $(body "$seen" .availability) != online ]] || break
-  sleep 2
-done
+online() { # online: waits until boutique-db is online, and keeps the last answer in $seen
+  for _ in {1..150}; do
+    seen=$(call "$lea" $services/boutique-db)
+    [[ $(body "$seen" .availability) != online ]] || break
+    sleep 2
+  done
+}
+online
 same "Léa sees the database online" "online 1 applied" \
   "$(body "$seen" '"\(.availability) \(.readyCopies) \(.lastRequest.state)"')"
 same "with its address" boutique-db "$(body "$seen" .endpoint.host | cut -d. -f1 | sed 's/-rw$//')"
@@ -152,8 +153,18 @@ same "Karim gives an access" 204 \
 resized=$(call "$lea" $services/boutique-db '{"resources": {"cpu": "200m", "memory": "512Mi", "storage": "1Gi"}}' PATCH)
 same "Léa resizes the database" "200 200m" "$(status "$resized") $(body "$resized" .resources.cpu)"
 same "Karim deletes the database" 204 "$(status "$(call "$karim" $services/boutique-db '' DELETE)")"
-kubectl -n boutique-ete wait --for delete --timeout 60s postgres/boutique-db
+kubectl -n boutique-ete wait --for delete --timeout 180s postgres/boutique-db
 same "it is gone" 404 "$(status "$(call "$lea" $services/boutique-db)")"
-# This granit keeps no data: https://github.com/calada-cloud/api/issues/9
 deleted=$(call "$lea" /projects/boutique-ete/deleted-services)
+same "its data waits to be recovered" "200 boutique-db" \
+  "$(status "$deleted") $(body "$deleted" '.items | map(.name) | join(",")')"
+same "Léa recovers the database" 201 \
+  "$(status "$(call "$lea" /projects/boutique-ete/deleted-services/boutique-db/recover '' POST)")"
+online
+same "the database is online again" online "$(body "$seen" .availability)"
+for _ in {1..30}; do
+  deleted=$(call "$lea" /projects/boutique-ete/deleted-services)
+  [[ $(body "$deleted" '.items | length') != 0 ]] || break
+  sleep 2
+done
 same "nothing is left to recover" "200 0" "$(status "$deleted") $(body "$deleted" '.items | length')"

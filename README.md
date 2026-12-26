@@ -133,7 +133,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 REQUIRE_DATABASE_URL=1 DATABASE_URL=postgres://calada:calada@localhost:5452/calada cargo test --workspace
 ```
 
-The end-to-end test installs CloudNativePG, granit, FerrisKey and the API in a k3d cluster of its own, then creates a database through the API and waits until it is online. The first run builds two images.
+The end-to-end test installs CloudNativePG, granit, FerrisKey and the API in a k3d cluster of its own, then creates a database through the API, waits until it is online, deletes it and recovers it. The first run builds two images.
 
 ```sh
 k3d cluster create calada-e2e --kubeconfig-switch-context=false
