@@ -48,9 +48,9 @@ curl -H "Authorization: Bearer $token" http://localhost:4200/api/v1/session
 
 ## Sign-in
 
-The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/bootstrap-ferriskey.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address.
+The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/prepare-realm.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address. In `https`, its certificate has to come from a public authority.
 
-`AUTH_PSQL_CLIENT_ID` names the public FerrisKey client that people open databases with. The details of a database then have a `connection`, with what `psql` 18 needs. It is `null` when the database runs PostgreSQL 17 or has no address outside the platform, and for every database without this setting or when `AUTH_ISSUER` is not in `https`, which `psql` refuses. The client needs the device flow and the `granit` scope, as in `scripts/bootstrap-ferriskey.sh`. Do not give this scope to the console: a client that has it can open the databases of whoever signs in to it.
+`AUTH_PSQL_CLIENT_ID` names the public FerrisKey client that people open databases with. The details of a database then have a `connection`, with what `psql` 18 needs. It is `null` when the database runs PostgreSQL 17 or has no address outside the platform, and for every database without this setting or when `AUTH_ISSUER` is not in `https`, which `psql` refuses. The client needs the device flow and the `granit` scope, as in `scripts/prepare-realm.sh`. Do not give this scope to the console: a client that has it can open the databases of whoever signs in to it.
 
 ## Teams
 
@@ -111,6 +111,8 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 
 ## In a cluster
 
+[`docs/install.md`](docs/install.md) installs all of Calada, from an empty cluster to a console that people sign in to. This section is about the API alone.
+
 The image is `ghcr.io/calada-cloud/api`, for `linux/amd64` and `linux/arm64`. Every commit of `main` has a tag with its full SHA, every release `v1.2.3` has the tag `1.2.3`. A tag never moves.
 
 [granit](https://github.com/calada-cloud/granit#installing-a-published-version) has to be installed first. [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`, and needs two objects there that it does not contain:
@@ -143,6 +145,7 @@ For a release, use `v1.2.3` in the URL and `1.2.3` as the image tag.
 | `libs/common` | Errors shared by every crate |
 | `libs/args` | Command line and environment |
 | `deploy` | Manifest of the API |
+| `docs/install.md` | Installing Calada in a cluster |
 | `tests/e2e.sh` | From an empty k3d cluster to a database that is online |
 | `migrations` | One PostgreSQL schema per concern: `directory`, `quotas`, `provisioning`, `audit`, `platform` |
 
