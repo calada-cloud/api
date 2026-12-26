@@ -121,8 +121,8 @@ impl AuditRepository for PgAuditRepository<'_> {
             beneficiary.map(|beneficiary| beneficiary.kind().as_str()),
             beneficiary.map(Beneficiary::id),
             entry.beneficiary.map(|found| found.name),
-            entry.organization.id.as_str(),
-            entry.organization.name,
+            entry.organization.map(|organization| organization.id.as_str()),
+            entry.organization.map(|organization| organization.name.as_str()),
             entry.member.map(|member| member.id.as_str()),
             entry.member.map(|member| member.name.as_str()),
         )

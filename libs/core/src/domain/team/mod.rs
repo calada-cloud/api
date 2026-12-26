@@ -1,3 +1,4 @@
+pub mod lifecycle;
 pub mod ports;
 pub mod service;
 
@@ -96,6 +97,19 @@ pub fn may_create_projects(caller: &Caller, role: Option<Role>) -> Access {
 }
 
 pub fn may_change_quotas(
+    caller: &Caller,
+    role: Option<Role>,
+    organization_role: Option<OrganizationRole>,
+) -> Access {
+    match (role, organization_role) {
+        _ if caller.infra => Access::Granted,
+        (_, Some(OrganizationRole::Owner)) => Access::Granted,
+        (Some(_), _) | (None, Some(OrganizationRole::Member)) => Access::Forbidden,
+        (None, None) => Access::Hidden,
+    }
+}
+
+pub fn may_delete_team(
     caller: &Caller,
     role: Option<Role>,
     organization_role: Option<OrganizationRole>,
@@ -209,6 +223,27 @@ mod tests {
             (false, None, None, Access::Hidden),
         ] {
             let access = may_change_members(&caller(infra), role, organization_role);
+            assert_eq!(access, expected, "{infra} {role:?} {organization_role:?}");
+        }
+    }
+
+    #[test]
+    fn only_owners_of_the_organization_and_the_infra_team_delete_a_team() {
+        use OrganizationRole as Org;
+        for (infra, role, organization_role, expected) in [
+            (true, None, None, Access::Granted),
+            (false, None, Some(Org::Owner), Access::Granted),
+            (
+                false,
+                Some(Role::Owner),
+                Some(Org::Member),
+                Access::Forbidden,
+            ),
+            (false, Some(Role::Viewer), None, Access::Forbidden),
+            (false, None, Some(Org::Member), Access::Forbidden),
+            (false, None, None, Access::Hidden),
+        ] {
+            let access = may_delete_team(&caller(infra), role, organization_role);
             assert_eq!(access, expected, "{infra} {role:?} {organization_role:?}");
         }
     }

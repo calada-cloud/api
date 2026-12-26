@@ -54,6 +54,9 @@ pub enum CoreError {
     LastOwner,
 
     #[error("{0}")]
+    NotEmpty(String),
+
+    #[error("{0}")]
     BackupMissing(String),
 
     #[error("unavailable: {0}")]
@@ -78,6 +81,7 @@ pub enum ErrorCode {
     LimitBelowUsage,
     CapacityExceeded,
     LastOwner,
+    NotEmpty,
     Internal,
     Unavailable,
 }
@@ -88,6 +92,8 @@ pub enum TakenBy {
     Project,
     Service,
     DeletedService,
+    Team,
+    Organization,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -178,6 +184,7 @@ impl CoreError {
             Self::LimitBelowUsage { .. } => ErrorCode::LimitBelowUsage,
             Self::CapacityExceeded { .. } => ErrorCode::CapacityExceeded,
             Self::LastOwner => ErrorCode::LastOwner,
+            Self::NotEmpty(_) => ErrorCode::NotEmpty,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
@@ -200,6 +207,7 @@ impl CoreError {
             | Self::MaximumExceeded { message, .. }
             | Self::LimitBelowUsage { message, .. }
             | Self::CapacityExceeded { message, .. }
+            | Self::NotEmpty(message)
             | Self::BackupMissing(message) => message.clone().into(),
             Self::StorageShrink => "Storage can grow but never shrink.".into(),
             Self::LastOwner => "A team always has an owner.".into(),

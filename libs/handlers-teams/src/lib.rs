@@ -1,3 +1,5 @@
+pub mod create_team;
+pub mod delete_team;
 pub mod get_team;
 pub mod list_people;
 pub mod list_teams;
@@ -37,6 +39,8 @@ pub struct PeoplePath;
 pub fn router() -> Router<AppState> {
     Router::new()
         .typed_get(list_teams::handler)
+        .typed_post(create_team::handler)
+        .typed_delete(delete_team::handler)
         .typed_get(get_team::handler)
         .typed_get(list_people::handler)
         .typed_put(set_member::handler)

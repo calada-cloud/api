@@ -36,7 +36,8 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         )
         .fetch_optional(&mut ***tx)
         .await
-        .map_err(map_sqlx_error)?;
+        .map_err(map_sqlx_error)?
+        .ok_or(CoreError::NotFound)?;
         drop(tx);
         Ok(TeamLimits {
             quota: self.limit(team).await?,
@@ -72,7 +73,7 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         .fetch_optional(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?
-        .ok_or_else(|| invalid_row(format!("the organization {organization} has no quota")))
+        .ok_or(CoreError::NotFound)
     }
 
     async fn lock_every_organization_limit(&mut self) -> Result<Resources, CoreError> {
@@ -99,10 +100,15 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         let limits = sqlx::query_as!(
             Resources,
             r#"
-            SELECT l.cpu_millicores, l.memory_mib, l.storage_mib
+            SELECT l.cpu_millicores AS "cpu_millicores!", l.memory_mib AS "memory_mib!",
+                   l.storage_mib AS "storage_mib!"
             FROM quotas.limits l
             JOIN directory.teams t ON t.id = l.team_id
             WHERE t.organization_id = $1
+            UNION ALL
+            SELECT cpu_millicores, memory_mib, storage_mib
+            FROM provisioning.pending_creations
+            WHERE organization_id = $1
             "#,
             organization.as_str(),
         )
@@ -149,6 +155,53 @@ impl QuotaRepository for PgQuotaRepository<'_> {
             limit.cpu_millicores,
             limit.memory_mib,
             limit.storage_mib,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn open_organization(&mut self, organization: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO quotas.organization_limits
+                (organization_id, cpu_millicores, memory_mib, storage_mib)
+            VALUES ($1, 0, 0, 0)
+            "#,
+            organization.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn delete_organization_limit(
+        &mut self,
+        organization: &Identifier,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "DELETE FROM quotas.organization_limits WHERE organization_id = $1",
+            organization.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn delete_team(&mut self, team: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!("DELETE FROM quotas.rules WHERE team_id = $1", team.as_str())
+            .execute(&mut ***tx)
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlx::query!(
+            "DELETE FROM quotas.limits WHERE team_id = $1",
+            team.as_str()
         )
         .execute(&mut ***tx)
         .await

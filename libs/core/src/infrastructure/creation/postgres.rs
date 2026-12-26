@@ -6,7 +6,10 @@ use uuid::Uuid;
 use crate::{
     domain::{
         audit::AuditAction,
-        creation::{PendingCreation, PendingDatabase, ProjectRef, ports::CreationRepository},
+        creation::{
+            Founding, PendingCreation, PendingDatabase, ProjectRef, Subject,
+            ports::CreationRepository,
+        },
         identifier::Identifier,
         person::{Person, PersonId},
         resources::Resources,
@@ -32,6 +35,8 @@ struct CreationRow {
     project_id: String,
     project_name: String,
     service_name: Option<String>,
+    owner_id: Option<String>,
+    owner_name: Option<String>,
     cpu_millicores: i64,
     memory_mib: i64,
     storage_mib: i64,
@@ -48,10 +53,18 @@ impl TryFrom<CreationRow> for PendingCreation {
             storage_mib: row.storage_mib,
         };
         let restored = row.action == AuditAction::ServiceRestore.as_str();
-        let database = row
-            .service_name
-            .map(|name| pending_database(name, total, restored))
-            .transpose()?;
+        let owner = row.owner_id.zip(row.owner_name);
+        let subject = match (row.service_name, owner) {
+            (Some(name), _) => Subject::Database(pending_database(name, total, restored)?),
+            (None, Some((id, name))) => Subject::Team(Founding {
+                owner: Person {
+                    id: PersonId::try_from(id).map_err(invalid_row)?,
+                    name,
+                },
+                quota: total,
+            }),
+            (None, None) => Subject::Project,
+        };
         Ok(Self {
             id: row.id,
             actor: Person {
@@ -70,7 +83,7 @@ impl TryFrom<CreationRow> for PendingCreation {
                 id: Identifier::try_from(row.project_id).map_err(invalid_row)?,
                 name: row.project_name,
             },
-            database,
+            subject,
             changes: serde_json::from_value(row.changes).map_err(invalid_row)?,
         })
     }
@@ -92,21 +105,32 @@ impl CreationRepository for PgCreationRepository<'_> {
     async fn insert(&mut self, creation: &PendingCreation) -> Result<bool, CoreError> {
         let mut tx = self.tx.lock().await;
         let changes = serde_json::to_value(&creation.changes).map_err(invalid_row)?;
-        let database = creation.database.as_ref();
         let action = creation.action();
-        let total = database.map(|database| database.total).unwrap_or_default();
+        let team = &creation.team;
+        let (database, founding) = match &creation.subject {
+            Subject::Project => (None, None),
+            Subject::Team(founding) => (None, Some(founding)),
+            Subject::Database(database) => (Some(database), None),
+        };
+        let total = match &creation.subject {
+            Subject::Project => Resources::default(),
+            Subject::Team(founding) => founding.quota,
+            Subject::Database(database) => database.total,
+        };
         sqlx::query!(
             r#"
             INSERT INTO provisioning.pending_creations
                 (id, action, team_id, project_id, project_name, actor_id, actor_name, changes,
-                 service_kind, service_name, cpu_millicores, memory_mib, storage_mib)
+                 service_kind, service_name, cpu_millicores, memory_mib, storage_mib,
+                 organization_id, new_team_id, new_team_name, owner_id)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                    CASE WHEN $9::text IS NOT NULL THEN 'database' END, $9, $10, $11, $12)
+                    CASE WHEN $9::text IS NOT NULL THEN 'database' END, $9, $10, $11, $12,
+                    $13, $14, $15, $16)
             ON CONFLICT (project_id, service_name) DO NOTHING
             "#,
             creation.id,
             action.as_str(),
-            creation.team.id.as_str(),
+            founding.is_none().then(|| team.id.as_str()),
             creation.project.id.as_str(),
             creation.project.name,
             creation.actor.id.as_str(),
@@ -116,6 +140,10 @@ impl CreationRepository for PgCreationRepository<'_> {
             total.cpu_millicores,
             total.memory_mib,
             total.storage_mib,
+            founding.map(|_| team.organization.id.as_str()),
+            founding.map(|_| team.id.as_str()),
+            founding.map(|_| team.name.as_str()),
+            founding.map(|founding| founding.owner.id.as_str()),
         )
         .execute(&mut ***tx)
         .await
@@ -132,6 +160,34 @@ impl CreationRepository for PgCreationRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map(|done| done.rows_affected() == 1)
+        .map_err(map_sqlx_error)
+    }
+
+    async fn is_creating_in(&mut self, team: &Identifier) -> Result<bool, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (SELECT 1 FROM provisioning.pending_creations WHERE team_id = $1)
+            AS "found!"
+            "#,
+            team.as_str(),
+        )
+        .fetch_one(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)
+    }
+
+    async fn is_founding_in(&mut self, organization: &Identifier) -> Result<bool, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (SELECT 1 FROM provisioning.pending_creations WHERE organization_id = $1)
+            AS "found!"
+            "#,
+            organization.as_str(),
+        )
+        .fetch_one(&mut ***tx)
+        .await
         .map_err(map_sqlx_error)
     }
 
@@ -172,13 +228,17 @@ impl CreationRepository for PgCreationRepository<'_> {
         sqlx::query_as!(
             CreationRow,
             r#"
-            SELECT c.id, c.action, c.actor_id, c.actor_name, t.id AS team_id, t.name AS team_name,
+            SELECT c.id, c.action, c.actor_id, c.actor_name,
+                   COALESCE(t.id, c.new_team_id) AS "team_id!",
+                   COALESCE(t.name, c.new_team_name) AS "team_name!",
                    o.id AS organization_id, o.name AS organization_name,
-                   c.project_id, c.project_name, c.service_name, c.cpu_millicores, c.memory_mib,
-                   c.storage_mib, c.changes
+                   c.project_id, c.project_name, c.service_name, c.owner_id,
+                   p.name AS "owner_name?", c.cpu_millicores, c.memory_mib, c.storage_mib, c.changes
             FROM provisioning.pending_creations c
-            JOIN directory.teams t ON t.id = c.team_id
-            JOIN directory.organizations o ON o.id = t.organization_id
+            LEFT JOIN directory.teams t ON t.id = c.team_id
+            LEFT JOIN directory.people p ON p.id = c.owner_id
+            JOIN directory.organizations o
+                ON o.id = COALESCE(t.organization_id, c.organization_id)
             WHERE c.created_at < now() - INTERVAL '2 minutes'
             ORDER BY c.created_at
             "#,

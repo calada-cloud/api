@@ -4,7 +4,9 @@ use uuid::Uuid;
 use super::{Backup, CreateDatabase, RestoreFrom, name_taken, ports::Databases};
 use crate::domain::{
     audit::{AuditOutcome, ports::AuditRepository},
-    creation::{Decision, PendingCreation, PendingDatabase, ProjectRef, ports::CreationRepository},
+    creation::{
+        Decision, PendingCreation, PendingDatabase, ProjectRef, Subject, ports::CreationRepository,
+    },
     identifier::Identifier,
     person::Caller,
     project::{Project, ports::ProjectRepository},
@@ -53,7 +55,7 @@ where
                 id: project.id.clone(),
                 name: project.name.clone(),
             },
-            database: Some(PendingDatabase {
+            subject: Subject::Database(PendingDatabase {
                 name: command.name.clone(),
                 total: command.total(),
                 restored: command.restore_from.is_some(),

@@ -18,9 +18,22 @@ pub struct PendingCreation {
     pub actor: Person,
     pub team: Team,
     pub project: ProjectRef,
-    /// `None` when the project itself is created
-    pub database: Option<PendingDatabase>,
+    pub subject: Subject,
     pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    Project,
+    /// With its first project
+    Team(Founding),
+    Database(PendingDatabase),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Founding {
+    pub owner: Person,
+    pub quota: Resources,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,26 +46,36 @@ pub struct PendingDatabase {
 
 impl PendingCreation {
     pub fn action(&self) -> AuditAction {
-        match &self.database {
-            None => AuditAction::ProjectCreate,
-            Some(database) if database.restored => AuditAction::ServiceRestore,
-            Some(_) => AuditAction::ServiceCreate,
+        match &self.subject {
+            Subject::Project => AuditAction::ProjectCreate,
+            Subject::Team(_) => AuditAction::TeamCreate,
+            Subject::Database(database) if database.restored => AuditAction::ServiceRestore,
+            Subject::Database(_) => AuditAction::ServiceCreate,
         }
     }
 
     pub fn audit_entry(&self, outcome: AuditOutcome) -> AuditEntry<'_> {
+        let (team, project, database) = match &self.subject {
+            Subject::Project => (Some(&self.team), Some(&self.project), None),
+            Subject::Team(_) => {
+                let created = outcome == AuditOutcome::Allowed;
+                (created.then_some(&self.team), None, None)
+            }
+            Subject::Database(database) => (
+                Some(&self.team),
+                Some(&self.project),
+                Some(database.name.as_str()),
+            ),
+        };
         AuditEntry {
             id: self.id,
             actor: &self.actor,
             action: self.action(),
             outcome,
-            organization: &self.team.organization,
-            team: Some(&self.team),
-            project: Some(&self.project),
-            database: self
-                .database
-                .as_ref()
-                .map(|database| database.name.as_str()),
+            organization: Some(&self.team.organization),
+            team,
+            project,
+            database,
             beneficiary: None,
             member: None,
             changes: &self.changes,

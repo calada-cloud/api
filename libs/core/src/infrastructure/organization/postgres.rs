@@ -105,6 +105,51 @@ impl OrganizationRepository for PgOrganizationRepository<'_> {
         .transpose()
     }
 
+    async fn insert(&mut self, organization: &Organization) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "INSERT INTO directory.organizations (id, name) VALUES ($1, $2)",
+            organization.id.as_str(),
+            organization.name,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn rename(&mut self, organization: &Organization) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "UPDATE directory.organizations SET name = $2 WHERE id = $1",
+            organization.id.as_str(),
+            organization.name,
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn delete(&mut self, organization: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "DELETE FROM directory.organization_members WHERE organization_id = $1",
+            organization.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        sqlx::query!(
+            "DELETE FROM directory.organizations WHERE id = $1",
+            organization.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
     async fn lock_member(
         &mut self,
         organization: &Identifier,

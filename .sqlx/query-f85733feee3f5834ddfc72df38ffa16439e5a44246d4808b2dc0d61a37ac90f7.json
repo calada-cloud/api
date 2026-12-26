@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO quotas.organization_limits\n                (organization_id, cpu_millicores, memory_mib, storage_mib)\n            VALUES ($1, 0, 0, 0)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f85733feee3f5834ddfc72df38ffa16439e5a44246d4808b2dc0d61a37ac90f7"
+}

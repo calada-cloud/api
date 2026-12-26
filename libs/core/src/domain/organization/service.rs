@@ -268,7 +268,7 @@ where
             actor: departure.change.actor,
             action: AuditAction::AccessRevoke,
             outcome: AuditOutcome::of(result),
-            organization: &project.team.organization,
+            organization: Some(&project.team.organization),
             team: Some(&project.team),
             project: Some(&ProjectRef {
                 id: project.id.clone(),

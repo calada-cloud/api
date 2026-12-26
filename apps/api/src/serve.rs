@@ -1,10 +1,13 @@
 use anyhow::Context;
 use calada_api::router;
-use calada_args::{AuthArgs, DatabaseArgs, KubernetesArgs, ServerArgs};
+use calada_args::{AuthArgs, DatabaseArgs, KubernetesArgs, NewTeamArgs, ServerArgs};
 use calada_auth::{FerrisKeyVerifier, KeyRefresh};
 use calada_core::{
     CaladaUseCase,
-    domain::person::{InfraTeam, PersonId},
+    domain::{
+        person::{InfraTeam, PersonId},
+        resources::{ResourceKind, Resources},
+    },
     infrastructure::{kubernetes::KubernetesPlatform, postgres},
 };
 use calada_handlers::AppState;
@@ -26,16 +29,20 @@ pub struct ServeArgs {
     auth: AuthArgs,
     #[command(flatten)]
     kubernetes: KubernetesArgs,
+    #[command(flatten)]
+    new_team: NewTeamArgs,
 }
 
 pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
+    let team_quota = team_quota(&args.new_team)?;
     let pool = postgres::connect(&args.database.url, args.database.max_connections)
         .await
         .context("connecting to postgres")?;
     let platform = KubernetesPlatform::connect(args.kubernetes.context)
         .await
         .context("set KUBE_CONTEXT to run outside of the cluster")?;
-    let usecase = CaladaUseCase::new(pool, platform, infra_team(args.auth.infra_team)?);
+    let infra = infra_team(args.auth.infra_team)?;
+    let usecase = CaladaUseCase::new(pool, platform, infra, team_quota);
     let state = AppState {
         usecase: usecase.clone(),
         verifier: FerrisKeyVerifier::new(
@@ -62,6 +69,18 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         })
         .await?;
     Ok(())
+}
+
+fn team_quota(args: &NewTeamArgs) -> anyhow::Result<Resources> {
+    let parse = |kind: ResourceKind, quantity: &str| {
+        kind.parse(quantity)
+            .with_context(|| format!("the {} of a new team is invalid", kind.as_str()))
+    };
+    Ok(Resources {
+        cpu_millicores: parse(ResourceKind::Cpu, &args.cpu)?,
+        memory_mib: parse(ResourceKind::Memory, &args.memory)?,
+        storage_mib: parse(ResourceKind::Storage, &args.storage)?,
+    })
 }
 
 fn infra_team(subjects: Vec<String>) -> anyhow::Result<InfraTeam> {

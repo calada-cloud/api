@@ -1,9 +1,17 @@
+use std::collections::HashSet;
+
 use calada_common::CoreError;
 use calada_macros::repository;
 
 use crate::{
-    domain::directory::{DirectoryOrganization, DirectoryTeam, ports::DirectoryRepository},
-    infrastructure::postgres::{SharedTx, map_sqlx_error},
+    domain::{
+        directory::{
+            DirectoryOrganization, DirectoryTeam,
+            ports::{DirectoryRepository, IdentifierRepository},
+        },
+        identifier::{Identified, Identifier, Identifiers},
+    },
+    infrastructure::postgres::{SharedTx, invalid_row, map_sqlx_error},
 };
 
 #[repository(domain = Directory, backend = Postgres)]
@@ -215,5 +223,57 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
             .map_err(map_sqlx_error)?;
         }
         Ok(())
+    }
+}
+
+fn identifier(id: String) -> Result<Identifier, CoreError> {
+    Identifier::try_from(id).map_err(invalid_row)
+}
+
+impl IdentifierRepository for PgDirectoryRepository<'_> {
+    async fn lock_identifiers(&mut self, kind: Identified) -> Result<Identifiers, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtext('directory.used_identifiers'))::text AS locked"
+        )
+        .fetch_one(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        let held = sqlx::query!(
+            r#"
+            SELECT id AS "id!", name AS "name!" FROM directory.organizations WHERE $1 = 'organization'
+            UNION ALL
+            SELECT id, name FROM directory.teams WHERE $1 = 'team'
+            UNION ALL
+            SELECT new_team_id, new_team_name FROM provisioning.pending_creations
+            WHERE $1 = 'team' AND new_team_id IS NOT NULL
+            UNION ALL
+            SELECT id, name FROM directory.projects WHERE $1 = 'project'
+            UNION ALL
+            SELECT project_id, project_name FROM provisioning.pending_creations
+            WHERE $1 = 'project' AND service_name IS NULL
+            "#,
+            kind.as_str(),
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        let used = sqlx::query_scalar!(
+            "SELECT id FROM directory.used_identifiers WHERE kind = $1",
+            kind.as_str(),
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(Identifiers {
+            held: held
+                .into_iter()
+                .map(|row| Ok((identifier(row.id)?, row.name)))
+                .collect::<Result<_, CoreError>>()?,
+            used: used
+                .into_iter()
+                .map(identifier)
+                .collect::<Result<HashSet<_>, _>>()?,
+        })
     }
 }

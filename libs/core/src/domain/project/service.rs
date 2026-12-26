@@ -3,12 +3,18 @@ use uuid::Uuid;
 
 use super::{CreateProject, is_reserved, ports::ProjectRepository};
 use crate::domain::{
-    audit::{AuditOutcome, Change, ports::AuditRepository},
-    creation::{CreationOutcome, Decision, PendingCreation, ProjectRef, ports::CreationRepository},
-    identifier::Identifier,
+    audit::{AuditOutcome, Change, MembershipChange, ports::AuditRepository},
+    creation::{
+        CreationOutcome, Decision, Founding, PendingCreation, ProjectRef, Subject,
+        ports::CreationRepository,
+    },
+    directory::ports::IdentifierRepository,
+    identifier::{DisplayName, Identified, Identifier, Identifiers},
+    organization::ports::OrganizationRepository,
     person::Caller,
+    quota::ports::QuotaRepository,
     service,
-    team::{Access, Role, may_create_projects, ports::TeamRepository},
+    team::{Access, Role, may_create_projects, ports::TeamRepository, service::join_organization},
 };
 
 pub struct ReservedProject {
@@ -16,18 +22,18 @@ pub struct ReservedProject {
     pub role: Option<Role>,
 }
 
-pub struct ProjectService<T, P, C, A> {
+pub struct ProjectService<T, C, I, A> {
     pub teams: T,
-    pub projects: P,
     pub creations: C,
+    pub identifiers: I,
     pub audit: A,
 }
 
-impl<T, P, C, A> ProjectService<T, P, C, A>
+impl<T, C, I, A> ProjectService<T, C, I, A>
 where
     T: TeamRepository,
-    P: ProjectRepository,
     C: CreationRepository,
+    I: IdentifierRepository,
     A: AuditRepository,
 {
     /// Decides, and reserves the name. A refusal is written to the audit log in the same transaction.
@@ -40,7 +46,7 @@ where
         let Some((team, role)) = found else {
             return Ok(Decision::Refused(CoreError::NotFound));
         };
-        let creation = PendingCreation {
+        let mut creation = PendingCreation {
             id: Uuid::now_v7(),
             actor: caller.person.clone(),
             changes: vec![
@@ -52,10 +58,10 @@ where
                 id: command.name.identifier().clone(),
                 name: command.name.as_str().to_owned(),
             },
-            database: None,
+            subject: Subject::Project,
         };
         let refusal = match may_create_projects(caller, role) {
-            Access::Granted => self.reserve_name(&creation).await?,
+            Access::Granted => self.reserve_name(&mut creation, &command.name).await?,
             Access::Forbidden => Some(CoreError::Forbidden),
             Access::Hidden => Some(CoreError::Hidden),
         };
@@ -69,30 +75,54 @@ where
 
     async fn reserve_name(
         &mut self,
-        creation: &PendingCreation,
+        creation: &mut PendingCreation,
+        name: &DisplayName,
     ) -> Result<Option<CoreError>, CoreError> {
-        let project = &creation.project.id;
-        if is_reserved(project) || !self.creations.insert(creation).await? {
-            return Ok(Some(name_taken(project)));
-        }
-        // Read after the insert, which waits for a creation of the same name that is ending.
-        if self.projects.exists(project).await? {
-            self.creations.remove(creation.id).await?;
-            return Ok(Some(name_taken(project)));
+        let identifiers = self
+            .identifiers
+            .lock_identifiers(Identified::Project)
+            .await?;
+        creation.project.id = match claim_project(&identifiers, name) {
+            Ok(project) => project,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        if !self.creations.insert(creation).await? {
+            return Ok(Some(name_taken(&creation.project.id)));
         }
         Ok(None)
     }
 }
 
-pub struct SettlementService<P, C, A> {
+pub(crate) fn claim_project(
+    identifiers: &Identifiers,
+    name: &DisplayName,
+) -> Result<Identifier, CoreError> {
+    let wanted = name.identifier();
+    if is_reserved(wanted) || identifiers.is_taken(Identified::Project, name, None) {
+        return Err(name_taken(wanted));
+    }
+    let project = identifiers.first_unused(name);
+    match is_reserved(&project) {
+        true => Err(name_taken(&project)),
+        false => Ok(project),
+    }
+}
+
+pub struct SettlementService<O, T, P, Q, C, A> {
+    pub organizations: O,
+    pub teams: T,
     pub projects: P,
+    pub quotas: Q,
     pub creations: C,
     pub audit: A,
 }
 
-impl<P, C, A> SettlementService<P, C, A>
+impl<O, T, P, Q, C, A> SettlementService<O, T, P, Q, C, A>
 where
+    O: OrganizationRepository,
+    T: TeamRepository,
     P: ProjectRepository,
+    Q: QuotaRepository,
     C: CreationRepository,
     A: AuditRepository,
 {
@@ -104,9 +134,9 @@ where
         let (written, decision) = match outcome {
             CreationOutcome::Created(()) => (AuditOutcome::Allowed, Decision::Allowed(())),
             CreationOutcome::Taken => {
-                let taken = match &creation.database {
-                    None => name_taken(&creation.project.id),
-                    Some(database) => service::name_taken(&database.name),
+                let taken = match &creation.subject {
+                    Subject::Project | Subject::Team(_) => name_taken(&creation.project.id),
+                    Subject::Database(database) => service::name_taken(&database.name),
                 };
                 (
                     AuditOutcome::Refused(taken.clone()),
@@ -124,11 +154,38 @@ where
             let cause = format!("the creation of {project} was settled by another process");
             return Err(CoreError::Unavailable(cause));
         }
-        if written == AuditOutcome::Allowed && creation.database.is_none() {
-            self.projects.insert(creation).await?;
+        if written == AuditOutcome::Allowed {
+            self.write(creation).await?;
         }
         self.audit.append(&creation.audit_entry(written)).await?;
         Ok(decision)
+    }
+
+    async fn write(&mut self, creation: &PendingCreation) -> Result<(), CoreError> {
+        match &creation.subject {
+            Subject::Project => self.projects.insert(creation).await,
+            Subject::Team(founding) => self.found(creation, founding).await,
+            Subject::Database(_) => Ok(()),
+        }
+    }
+
+    async fn found(
+        &mut self,
+        creation: &PendingCreation,
+        founding: &Founding,
+    ) -> Result<(), CoreError> {
+        let team = &creation.team;
+        let owner = &founding.owner.id;
+        self.teams.insert(team).await?;
+        let change = MembershipChange {
+            actor: &creation.actor,
+            organization: &team.organization,
+            member: &founding.owner,
+        };
+        join_organization(&mut self.organizations, &mut self.audit, change).await?;
+        self.teams.set_member(&team.id, owner, Role::Owner).await?;
+        self.quotas.set_limit(&team.id, founding.quota).await?;
+        self.projects.insert(creation).await
     }
 }
 

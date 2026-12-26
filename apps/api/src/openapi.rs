@@ -6,8 +6,9 @@ use calada_handlers_audit::{
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
 use calada_handlers_organizations::{
-    self as organizations, get_organization, list_organization_teams, list_organizations,
-    remove_organization_member, set_organization_member,
+    self as organizations, create_organization, delete_organization, get_organization,
+    list_organization_teams, list_organizations, remove_organization_member, rename_organization,
+    set_organization_member,
 };
 use calada_handlers_platform::{self as platform, get_platform};
 use calada_handlers_projects::{self as projects, create_project, list_projects};
@@ -20,7 +21,8 @@ use calada_handlers_services::{
     list_deleted_services, list_services, recover_service, revoke_access, update_service,
 };
 use calada_handlers_teams::{
-    self as teams, get_team, list_people, list_teams, remove_member, set_member,
+    self as teams, create_team, delete_team, get_team, list_people, list_teams, remove_member,
+    set_member,
 };
 use utoipa::{
     Modify, OpenApi,
@@ -36,9 +38,14 @@ use utoipa::{
         get_session::handler,
         list_catalog::handler,
         list_organizations::handler,
+        create_organization::handler,
+        rename_organization::handler,
+        delete_organization::handler,
         get_organization::handler,
         list_organization_teams::handler,
         list_teams::handler,
+        create_team::handler,
+        delete_team::handler,
         get_team::handler,
         list_people::handler,
         set_member::handler,
