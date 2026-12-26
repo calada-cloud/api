@@ -9,7 +9,7 @@ use super::Change;
 
 /// Every word that the contract allows, also the ones that this version never writes.
 pub const OUTCOMES: [&str; 3] = ["allowed", "refused", "failed"];
-pub const ACTIONS: [&str; 13] = [
+pub const ACTIONS: [&str; 20] = [
     "service.create",
     "service.restore",
     "service.update",
@@ -18,13 +18,20 @@ pub const ACTIONS: [&str; 13] = [
     "access.grant",
     "access.revoke",
     "project.create",
+    "organization.create",
+    "organization.update",
+    "organization.delete",
+    "organization_member.set",
+    "organization_member.remove",
+    "organization_quota.update",
     "team.create",
+    "team.delete",
     "member.set",
     "member.remove",
     "quota.update",
     "rule.update",
 ];
-pub const ERRORS: [&str; 14] = [
+pub const ERRORS: [&str; 15] = [
     "invalid_request",
     "unauthenticated",
     "forbidden",
@@ -37,6 +44,7 @@ pub const ERRORS: [&str; 14] = [
     "limit_below_usage",
     "capacity_exceeded",
     "last_owner",
+    "not_empty",
     "internal",
     "unavailable",
 ];
@@ -48,6 +56,7 @@ pub struct AuditFilter {
     pub outcomes: Vec<&'static str>,
     pub errors: Vec<&'static str>,
     pub actions: Vec<&'static str>,
+    pub organizations: Vec<String>,
     pub teams: Vec<String>,
     pub actors: Vec<String>,
     pub resources: Vec<String>,
@@ -115,6 +124,7 @@ pub struct AuditRecord {
     pub actor: Named,
     pub action: String,
     pub outcome: String,
+    pub organization: Option<Named>,
     pub team: Option<Named>,
     pub project: Option<Named>,
     pub service: Option<ServiceRecord>,
@@ -187,6 +197,7 @@ pub struct Facets {
     pub outcome: OutcomeCount,
     pub error: Vec<FacetValue>,
     pub action: Vec<FacetValue>,
+    pub organization: Vec<FacetValue>,
     pub team: Vec<FacetValue>,
     pub actor: Vec<FacetValue>,
     pub resource: Vec<FacetValue>,

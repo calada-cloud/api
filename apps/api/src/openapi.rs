@@ -1,7 +1,7 @@
 use calada_handlers::{ApiErrorResponse, health};
 use calada_handlers_audit::{
-    self as audit, get_audit_entry, list_audit_entries, list_project_audit_entries,
-    summarize_audit_log,
+    self as audit, get_audit_entry, list_audit_entries, list_organization_audit_entries,
+    list_project_audit_entries, summarize_audit_log, summarize_organization_audit_log,
 };
 use calada_handlers_catalog::{self as catalog, list_catalog};
 use calada_handlers_identity::{self as identity, get_session};
@@ -51,6 +51,8 @@ use utoipa::{
         get_audit_entry::handler,
         summarize_audit_log::handler,
         list_project_audit_entries::handler,
+        list_organization_audit_entries::handler,
+        summarize_organization_audit_log::handler,
     ),
     components(schemas(ApiErrorResponse)),
     modifiers(&Security),

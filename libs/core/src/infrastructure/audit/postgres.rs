@@ -8,7 +8,7 @@ use crate::{
     domain::{
         audit::{
             AuditEntry, AuditOutcome,
-            ports::{AuditRepository, Period, Selection},
+            ports::{AuditRepository, AuditScope, Period, Selection},
             reading::{
                 AuditFilter, AuditRecord, AuditSummary, BeneficiaryRecord, FacetValue, Facets,
                 Named, OutcomeCount, ServiceRecord,
@@ -32,6 +32,8 @@ struct EntryRow {
     actor_name: String,
     action: String,
     outcome: String,
+    organization_id: Option<String>,
+    organization_name: Option<String>,
     team_id: Option<String>,
     team_name: Option<String>,
     project_id: Option<String>,
@@ -64,6 +66,7 @@ impl TryFrom<EntryRow> for AuditRecord {
             },
             action: row.action,
             outcome: row.outcome,
+            organization: named(row.organization_id, row.organization_name),
             team: named(row.team_id, row.team_name),
             project: named(row.project_id, row.project_name),
             service: service.map(|(kind, name)| ServiceRecord { kind, name }),
@@ -94,9 +97,9 @@ impl AuditRepository for PgAuditRepository<'_> {
             INSERT INTO audit.entries
                 (id, actor_id, actor_name, action, outcome, team_id, team_name, project_id, project_name,
                  changes, error, service_kind, service_name,
-                 beneficiary_kind, beneficiary_id, beneficiary_name)
+                 beneficiary_kind, beneficiary_id, beneficiary_name, organization_id, organization_name)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12, $13, $14, $15)
+                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12, $13, $14, $15, $16, $17)
             "#,
             entry.id,
             entry.actor.id.as_str(),
@@ -113,6 +116,8 @@ impl AuditRepository for PgAuditRepository<'_> {
             beneficiary.map(|beneficiary| beneficiary.kind().as_str()),
             beneficiary.map(Beneficiary::id),
             entry.beneficiary.map(|found| found.name),
+            entry.team.organization.id.as_str(),
+            entry.team.organization.name,
         )
         .execute(&mut ***tx)
         .await
@@ -147,24 +152,28 @@ impl AuditRepository for PgAuditRepository<'_> {
             EntryRow,
             r#"
             SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS "at!", actor_id, actor_name,
-                   action, outcome, team_id, team_name, project_id, project_name, service_kind,
-                   service_name, beneficiary_kind, beneficiary_id, beneficiary_name, changes, error
+                   action, outcome, organization_id, organization_name, team_id, team_name, project_id,
+                   project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,
+                   beneficiary_name, changes, error
             FROM audit.entries
             WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'
               AND (at, id) < ('epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond', $3::uuid)
               AND ($4::text IS NULL OR project_id = $4)
-              AND audit.missed_filters(entries, $5, $6, $7, $8, $9, $10, $11) = '{}'
+              AND ($5::text IS NULL OR organization_id = $5)
+              AND audit.missed_filters(entries, $6, $7, $8, $9, $10, $11, $12, $13) = '{}'
             ORDER BY at DESC, id DESC
-            LIMIT $12
+            LIMIT $14
             "#,
             selection.from.as_microsecond(),
             selection.before.at.as_microsecond(),
             selection.before.id,
-            selection.project.map(Identifier::as_str),
+            selection.scope.project().map(Identifier::as_str),
+            selection.scope.organization().map(Identifier::as_str),
             &filter.words,
             &filter.outcomes as &[&str],
             &filter.errors as &[&str],
             &filter.actions as &[&str],
+            &filter.organizations,
             &filter.teams,
             &filter.actors,
             &filter.resources,
@@ -184,8 +193,9 @@ impl AuditRepository for PgAuditRepository<'_> {
             EntryRow,
             r#"
             SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS "at!", actor_id, actor_name,
-                   action, outcome, team_id, team_name, project_id, project_name, service_kind,
-                   service_name, beneficiary_kind, beneficiary_id, beneficiary_name, changes, error
+                   action, outcome, organization_id, organization_name, team_id, team_name, project_id,
+                   project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,
+                   beneficiary_name, changes, error
             FROM audit.entries WHERE id = $1
             "#,
             entry,
@@ -199,6 +209,7 @@ impl AuditRepository for PgAuditRepository<'_> {
 
     async fn summarize(
         &mut self,
+        scope: AuditScope<'_>,
         filter: &AuditFilter,
         period: Period,
     ) -> Result<AuditSummary, CoreError> {
@@ -206,13 +217,16 @@ impl AuditRepository for PgAuditRepository<'_> {
         let rows = sqlx::query!(
             r#"
             WITH seen AS (
-                SELECT at, actor_id, actor_name, action, outcome, team_id, team_name,
+                SELECT at, actor_id, actor_name, action, outcome, organization_id, organization_name,
+                       team_id, team_name,
                        error->>'code' AS error, audit.resource_id(entries) AS resource_id,
                        audit.resource_name(entries) AS resource_name,
-                       audit.missed_filters(entries, $4, $5, $6, $7, $8, $9, $10) AS missed
+                       audit.missed_filters(entries, $4, $5, $6, $7, $8, $9, $10, $11) AS missed
                 FROM audit.entries
                 WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'
                   AND at < 'epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond'
+                  AND ($12::text IS NULL OR organization_id = $12)
+                  AND ($13::text IS NULL OR project_id = $13)
             ), counted AS (
                 SELECT facet.kind, facet.value, count(*) AS count,
                        (array_agg(facet.name ORDER BY at DESC))[1] AS name,
@@ -221,6 +235,7 @@ impl AuditRepository for PgAuditRepository<'_> {
                     ('outcome', outcome, NULL),
                     ('error', error, NULL),
                     ('action', action, NULL),
+                    ('organization', organization_id, organization_name),
                     ('team', team_id, team_name),
                     ('actor', actor_id, actor_name),
                     ('resource', resource_id, resource_name)
@@ -245,9 +260,12 @@ impl AuditRepository for PgAuditRepository<'_> {
             &filter.outcomes as &[&str],
             &filter.errors as &[&str],
             &filter.actions as &[&str],
+            &filter.organizations,
             &filter.teams,
             &filter.actors,
             &filter.resources,
+            scope.organization().map(Identifier::as_str),
+            scope.project().map(Identifier::as_str),
         )
         .fetch_all(&mut ***tx)
         .await
@@ -270,6 +288,7 @@ impl AuditRepository for PgAuditRepository<'_> {
                 }
                 "error" => &mut facets.error,
                 "action" => &mut facets.action,
+                "organization" => &mut facets.organization,
                 "team" => &mut facets.team,
                 "actor" => &mut facets.actor,
                 _ => &mut facets.resource,

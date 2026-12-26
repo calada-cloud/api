@@ -2,6 +2,8 @@ pub mod ports;
 
 use thiserror::Error;
 
+use super::{person::Caller, team::Access};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrganizationRole {
     Owner,
@@ -29,5 +31,14 @@ impl TryFrom<String> for OrganizationRole {
             .into_iter()
             .find(|known| known.as_str() == role)
             .ok_or(InvalidOrganizationRole(role))
+    }
+}
+
+pub fn may_read_audit(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+    match role {
+        _ if caller.infra => Access::Granted,
+        Some(OrganizationRole::Owner) => Access::Granted,
+        Some(OrganizationRole::Member) => Access::Forbidden,
+        None => Access::Hidden,
     }
 }

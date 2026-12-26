@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS \"at!\", actor_id, actor_name,\n                   action, outcome, team_id, team_name, project_id, project_name, service_kind,\n                   service_name, beneficiary_kind, beneficiary_id, beneficiary_name, changes, error\n            FROM audit.entries\n            WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'\n              AND (at, id) < ('epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond', $3::uuid)\n              AND ($4::text IS NULL OR project_id = $4)\n              AND audit.missed_filters(entries, $5, $6, $7, $8, $9, $10, $11) = '{}'\n            ORDER BY at DESC, id DESC\n            LIMIT $12\n            ",
+  "query": "\n            SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS \"at!\", actor_id, actor_name,\n                   action, outcome, organization_id, organization_name, team_id, team_name, project_id,\n                   project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,\n                   beneficiary_name, changes, error\n            FROM audit.entries\n            WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'\n              AND (at, id) < ('epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond', $3::uuid)\n              AND ($4::text IS NULL OR project_id = $4)\n              AND ($5::text IS NULL OR organization_id = $5)\n              AND audit.missed_filters(entries, $6, $7, $8, $9, $10, $11, $12, $13) = '{}'\n            ORDER BY at DESC, id DESC\n            LIMIT $14\n            ",
   "describe": {
     "columns": [
       {
@@ -35,56 +35,66 @@
       },
       {
         "ordinal": 6,
-        "name": "team_id",
+        "name": "organization_id",
         "type_info": "Text"
       },
       {
         "ordinal": 7,
-        "name": "team_name",
+        "name": "organization_name",
         "type_info": "Text"
       },
       {
         "ordinal": 8,
-        "name": "project_id",
+        "name": "team_id",
         "type_info": "Text"
       },
       {
         "ordinal": 9,
-        "name": "project_name",
+        "name": "team_name",
         "type_info": "Text"
       },
       {
         "ordinal": 10,
-        "name": "service_kind",
+        "name": "project_id",
         "type_info": "Text"
       },
       {
         "ordinal": 11,
-        "name": "service_name",
+        "name": "project_name",
         "type_info": "Text"
       },
       {
         "ordinal": 12,
-        "name": "beneficiary_kind",
+        "name": "service_kind",
         "type_info": "Text"
       },
       {
         "ordinal": 13,
-        "name": "beneficiary_id",
+        "name": "service_name",
         "type_info": "Text"
       },
       {
         "ordinal": 14,
-        "name": "beneficiary_name",
+        "name": "beneficiary_kind",
         "type_info": "Text"
       },
       {
         "ordinal": 15,
+        "name": "beneficiary_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "beneficiary_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
         "name": "changes",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "error",
         "type_info": "Jsonb"
       }
@@ -95,6 +105,8 @@
         "Int8",
         "Uuid",
         "Text",
+        "Text",
+        "TextArray",
         "TextArray",
         "TextArray",
         "TextArray",
@@ -121,9 +133,11 @@
       true,
       true,
       true,
+      true,
+      true,
       false,
       true
     ]
   },
-  "hash": "5d5e3ecec7c769a54a6471c6ad98797d352d5033a5a40c4ff10517c0b52b179c"
+  "hash": "33860a996029c64f9304a31834ab5fc381a5ce86ff815b0d9c6fc82bd9bc1565"
 }

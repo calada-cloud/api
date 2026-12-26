@@ -312,21 +312,18 @@ async fn what_an_operation_wrote_can_be_read() {
 async fn only_the_infra_team_reads_the_whole_log() {
     with_platform(async |platform| {
         let absent = "00000000-0000-0000-0000-000000000000";
-        for path in [
-            "/audit-log".to_owned(),
-            "/audit-log-summary?from=2026-12-24T00:00:00Z".to_owned(),
-            format!("/audit-log/{absent}"),
-            "/audit-log/evt_01jfx7c5w1".to_owned(),
-        ] {
+        for path in ["/audit-log", "/audit-log-summary?from=2026-12-24T00:00:00Z"] {
             assert_eq!(
-                platform.get("karim", &path).await.0,
+                platform.get("karim", path).await.0,
                 StatusCode::FORBIDDEN,
                 "{path}"
             );
         }
         for entry in [absent, "evt_01jfx7c5w1"] {
-            let (status, _) = platform.get("marc", &format!("/audit-log/{entry}")).await;
-            assert_eq!(status, StatusCode::NOT_FOUND);
+            for who in ["marc", "karim"] {
+                let (status, _) = platform.get(who, &format!("/audit-log/{entry}")).await;
+                assert_eq!(status, StatusCode::NOT_FOUND);
+            }
         }
     })
     .await;

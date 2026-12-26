@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use calada_core::infrastructure::postgres;
+use calada_core::{domain::audit::reading::ACTIONS, infrastructure::postgres};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction, postgres::PgQueryResult};
 use uuid::Uuid;
 
@@ -96,6 +96,27 @@ async fn an_audit_entry_can_be_erased_after_one_year() {
     .await
     .unwrap();
     assert!(erased.rows_affected() >= 1);
+}
+
+#[tokio::test]
+async fn an_audit_entry_has_one_of_the_actions_of_the_contract() {
+    let Some(pool) = database().await else {
+        return;
+    };
+    assert_eq!(ACTIONS.len(), 20);
+    let mut tx = pool.begin().await.unwrap();
+    let entry = |action: &str| {
+        format!(
+            "INSERT INTO audit.entries (id, actor_id, actor_name, action, outcome)
+             VALUES ('{}', 'lea', 'Léa', '{action}', 'allowed')",
+            Uuid::now_v7()
+        )
+    };
+    for action in ACTIONS {
+        run(&mut tx, &entry(action)).await.unwrap();
+    }
+    let refusal = run(&mut tx, &entry("team.rename")).await.unwrap_err();
+    assert!(refusal.contains("entries_action_check"), "{refusal}");
 }
 
 #[tokio::test]

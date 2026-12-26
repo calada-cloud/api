@@ -24,8 +24,8 @@ pub struct AuditEntryPath {
     responses(
         (status = 200, description = "The entry", body = AuditEntryResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
-        (status = 403, description = "Only the infra team reads the whole log", body = ApiErrorResponse),
-        (status = 404, description = "The entry does not exist", body = ApiErrorResponse),
+        (status = 403, description = "The caller is a member of the organization of the entry, not an owner", body = ApiErrorResponse),
+        (status = 404, description = "The entry does not exist, or the caller is not in its organization", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]
@@ -34,9 +34,6 @@ pub async fn handler(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<AuditEntryResponse>, ApiError> {
-    if !caller.infra {
-        return Err(CoreError::Forbidden.into());
-    }
     let entry = Uuid::try_parse(&entry).map_err(|_| CoreError::NotFound)?;
     let entry = state.usecase.get_audit_entry(&caller, entry).await?;
     Ok(Json(entry.into()))

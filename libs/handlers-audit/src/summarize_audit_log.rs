@@ -15,7 +15,7 @@ const PARTS: u16 = 48;
 #[typed_path("/audit-log-summary")]
 pub struct AuditSummaryPath;
 
-fn count(mut parameters: Parameters) -> Result<AuditCount, CoreError> {
+pub(crate) fn count(mut parameters: Parameters) -> Result<AuditCount, CoreError> {
     if !parameters.has("from") {
         parameters.missing("from");
     }
@@ -42,9 +42,10 @@ fn count(mut parameters: Parameters) -> Result<AuditCount, CoreError> {
         ("outcome" = Option<Vec<String>>, Query),
         ("error" = Option<Vec<String>>, Query),
         ("action" = Option<Vec<String>>, Query),
+        ("organization" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("team" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("actor" = Option<Vec<String>>, Query, description = "Identities or names"),
-        ("resource" = Option<Vec<String>>, Query, description = "The service, or else the project, or else the team"),
+        ("resource" = Option<Vec<String>>, Query, description = "The service, or else the project, the team or the organization"),
     ),
     security(("bearer" = [])),
     responses(

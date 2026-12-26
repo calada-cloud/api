@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS \"at!\", actor_id, actor_name,\n                   action, outcome, team_id, team_name, project_id, project_name, service_kind,\n                   service_name, beneficiary_kind, beneficiary_id, beneficiary_name, changes, error\n            FROM audit.entries WHERE id = $1\n            ",
+  "query": "\n            SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS \"at!\", actor_id, actor_name,\n                   action, outcome, organization_id, organization_name, team_id, team_name, project_id,\n                   project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,\n                   beneficiary_name, changes, error\n            FROM audit.entries WHERE id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -35,56 +35,66 @@
       },
       {
         "ordinal": 6,
-        "name": "team_id",
+        "name": "organization_id",
         "type_info": "Text"
       },
       {
         "ordinal": 7,
-        "name": "team_name",
+        "name": "organization_name",
         "type_info": "Text"
       },
       {
         "ordinal": 8,
-        "name": "project_id",
+        "name": "team_id",
         "type_info": "Text"
       },
       {
         "ordinal": 9,
-        "name": "project_name",
+        "name": "team_name",
         "type_info": "Text"
       },
       {
         "ordinal": 10,
-        "name": "service_kind",
+        "name": "project_id",
         "type_info": "Text"
       },
       {
         "ordinal": 11,
-        "name": "service_name",
+        "name": "project_name",
         "type_info": "Text"
       },
       {
         "ordinal": 12,
-        "name": "beneficiary_kind",
+        "name": "service_kind",
         "type_info": "Text"
       },
       {
         "ordinal": 13,
-        "name": "beneficiary_id",
+        "name": "service_name",
         "type_info": "Text"
       },
       {
         "ordinal": 14,
-        "name": "beneficiary_name",
+        "name": "beneficiary_kind",
         "type_info": "Text"
       },
       {
         "ordinal": 15,
+        "name": "beneficiary_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "beneficiary_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
         "name": "changes",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "error",
         "type_info": "Jsonb"
       }
@@ -110,9 +120,11 @@
       true,
       true,
       true,
+      true,
+      true,
       false,
       true
     ]
   },
-  "hash": "bd86ca07f218fd317bd4bf173bd5034436f7125d8d2b0469f80c9e05214ec2ad"
+  "hash": "f9724bf78e5cd56d22f630b0d0e8b65a8acc58dc7fa924a4622fa255b9a0ea76"
 }

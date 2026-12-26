@@ -14,7 +14,7 @@ pub const ENTRIES: u16 = 50;
 #[typed_path("/audit-log")]
 pub struct AuditLogPath;
 
-fn search(mut parameters: Parameters) -> Result<AuditSearch, CoreError> {
+pub(crate) fn search(mut parameters: Parameters) -> Result<AuditSearch, CoreError> {
     let search = AuditSearch {
         filter: parameters.filter(),
         from: parameters.moment("from"),
@@ -40,9 +40,10 @@ fn search(mut parameters: Parameters) -> Result<AuditSearch, CoreError> {
         ("outcome" = Option<Vec<String>>, Query),
         ("error" = Option<Vec<String>>, Query),
         ("action" = Option<Vec<String>>, Query),
+        ("organization" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("team" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("actor" = Option<Vec<String>>, Query, description = "Identities or names"),
-        ("resource" = Option<Vec<String>>, Query, description = "The service, or else the project, or else the team"),
+        ("resource" = Option<Vec<String>>, Query, description = "The service, or else the project, the team or the organization"),
     ),
     security(("bearer" = [])),
     responses(
