@@ -260,6 +260,7 @@ where
             project: None,
             database: None,
             beneficiary: None,
+            member: None,
             changes,
         };
         self.audit.append(&entry).await?;

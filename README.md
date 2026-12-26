@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** The organizations of a person are listed. An organization, its members, the teams and the people who can be added to them can be read. The quotas of the organizations can be read and changed. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. An organization, its members, the teams and the people who can be added to them can be read. The members of an organization and of a team can be added, changed and removed. The quotas of the organizations can be read and changed. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -46,6 +46,8 @@ Organizations, teams, members and quotas come from a YAML file. `calada-api impo
 An organization has a quota, that its teams share. The file can give it: a quota under the sum of the quotas of its teams in the file refuses the whole file. Without it, the current quota stays, raised to the sum of the quotas of the teams when it is lower.
 
 An organization can list its members, each `owner` or `member`. The members of its teams are members of the organization: an import gives them the role `member` and never lowers a role that they have.
+
+Through the API, the owners of a team or of its organization change the members of the team, and the owners of an organization change its members, except themselves. A team always keeps an owner. Someone removed from an organization leaves its teams and loses the accesses they were given by name on its services.
 
 The infra team changes the quota of an organization through the API. The quotas of all the organizations together cannot grow above what the online nodes offer (`status.allocatable`). The owners of an organization, and the infra team, change the quotas and the rules of its teams: the quotas of the teams together cannot grow above the quota of the organization. For the storage, this is the disk of the nodes: Kubernetes does not know the size of a storage outside of them.
 

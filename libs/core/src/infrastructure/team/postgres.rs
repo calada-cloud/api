@@ -184,6 +184,78 @@ impl TeamRepository for PgTeamRepository<'_> {
         Ok(found.into_iter().map(|(team, _)| team).collect())
     }
 
+    async fn lock(&mut self, team: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "SELECT id FROM directory.teams WHERE id = $1 FOR UPDATE",
+            team.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn has_other_owner(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+    ) -> Result<bool, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_scalar!(
+            r#"
+            SELECT EXISTS (
+                SELECT 1 FROM directory.members
+                WHERE team_id = $1 AND person_id <> $2 AND role = 'owner'
+            ) AS "found!"
+            "#,
+            team.as_str(),
+            person.as_str(),
+        )
+        .fetch_one(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)
+    }
+
+    async fn set_member(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+        role: Role,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.members (team_id, person_id, role) VALUES ($1, $2, $3)
+            ON CONFLICT (team_id, person_id) DO UPDATE SET role = excluded.role
+            "#,
+            team.as_str(),
+            person.as_str(),
+            role.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn remove_member(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "DELETE FROM directory.members WHERE team_id = $1 AND person_id = $2",
+            team.as_str(),
+            person.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
     async fn details(
         &mut self,
         selection: TeamSelection<'_>,

@@ -20,6 +20,27 @@ pub trait TeamRepository: Send {
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<(Team, Option<Role>)>, CoreError>> + Send;
 
+    fn lock(&mut self, team: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    fn has_other_owner(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
+    fn set_member(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+        role: Role,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    fn remove_member(
+        &mut self,
+        team: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
     /// With their projects and members, sorted by name.
     fn details(
         &mut self,

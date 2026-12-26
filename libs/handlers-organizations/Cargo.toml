@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 axum-extra.workspace = true
+calada-common.workspace = true
 calada-core.workspace = true
 calada-handlers.workspace = true
 calada-handlers-teams.workspace = true

@@ -8,6 +8,11 @@ pub trait PersonRepository: Send {
     /// Also marks the person as signed in, the first time.
     fn save(&mut self, person: &Person) -> impl Future<Output = Result<(), CoreError>> + Send;
 
+    fn find(
+        &mut self,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<Option<Person>, CoreError>> + Send;
+
     fn names(
         &mut self,
         ids: &[String],

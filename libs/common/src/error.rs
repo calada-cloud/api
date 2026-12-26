@@ -50,6 +50,9 @@ pub enum CoreError {
     #[error("storage cannot shrink")]
     StorageShrink,
 
+    #[error("a team always has an owner")]
+    LastOwner,
+
     #[error("{0}")]
     BackupMissing(String),
 
@@ -74,6 +77,7 @@ pub enum ErrorCode {
     BackupMissing,
     LimitBelowUsage,
     CapacityExceeded,
+    LastOwner,
     Internal,
     Unavailable,
 }
@@ -173,6 +177,7 @@ impl CoreError {
             Self::BackupMissing(_) => ErrorCode::BackupMissing,
             Self::LimitBelowUsage { .. } => ErrorCode::LimitBelowUsage,
             Self::CapacityExceeded { .. } => ErrorCode::CapacityExceeded,
+            Self::LastOwner => ErrorCode::LastOwner,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
         }
@@ -197,6 +202,7 @@ impl CoreError {
             | Self::CapacityExceeded { message, .. }
             | Self::BackupMissing(message) => message.clone().into(),
             Self::StorageShrink => "Storage can grow but never shrink.".into(),
+            Self::LastOwner => "A team always has an owner.".into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),
         }

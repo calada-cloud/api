@@ -31,6 +31,22 @@ impl PersonRepository for PgPersonRepository<'_> {
         .map(|_| ())
         .map_err(map_sqlx_error)
     }
+
+    async fn find(&mut self, person: &PersonId) -> Result<Option<Person>, CoreError> {
+        let mut tx = self.tx.lock().await;
+        let found = sqlx::query_scalar!(
+            "SELECT name FROM directory.people WHERE id = $1",
+            person.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?;
+        Ok(found.map(|name| Person {
+            id: person.clone(),
+            name,
+        }))
+    }
+
     async fn names(&mut self, ids: &[String]) -> Result<HashMap<String, String>, CoreError> {
         let mut tx = self.tx.lock().await;
         let people = sqlx::query!(

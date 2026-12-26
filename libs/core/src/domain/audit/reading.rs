@@ -129,6 +129,7 @@ pub struct AuditRecord {
     pub project: Option<Named>,
     pub service: Option<ServiceRecord>,
     pub beneficiary: Option<BeneficiaryRecord>,
+    pub member: Option<Named>,
     pub changes: Vec<Change>,
     pub error: Option<Value>,
 }
