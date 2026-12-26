@@ -12,6 +12,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock};
 
+use super::authorities::Authorities;
 use crate::domain::errors::AuthError;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
@@ -63,10 +64,15 @@ struct Jwks {
 }
 
 impl SigningKeys {
-    pub fn new(issuer: &str, refresh: KeyRefresh) -> Result<Self, reqwest::Error> {
+    pub fn new(
+        issuer: &str,
+        authorities: &Authorities,
+        refresh: KeyRefresh,
+    ) -> Result<Self, reqwest::Error> {
+        let http = authorities.trusted_by(Client::builder().timeout(HTTP_TIMEOUT));
         Ok(Self {
             issuer: issuer.to_owned(),
-            http: Client::builder().timeout(HTTP_TIMEOUT).build()?,
+            http: http.build()?,
             refresh,
             fetched: RwLock::new(None),
             last_attempt: Mutex::new(None),

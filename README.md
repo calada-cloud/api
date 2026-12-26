@@ -48,7 +48,7 @@ curl -H "Authorization: Bearer $token" http://localhost:4200/api/v1/session
 
 ## Sign-in
 
-The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/prepare-realm.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address. In `https`, its certificate has to come from a public authority.
+The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/prepare-realm.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address. When its certificate comes from a private authority, put this authority in `AUTH_CA`, in PEM. It can hold several certificates, and the public authorities stay trusted.
 
 `AUTH_PSQL_CLIENT_ID` names the public FerrisKey client that people open databases with. The details of a database then have a `connection`, with what `psql` 18 needs. It is `null` when the database runs PostgreSQL 17 or has no address outside the platform, and for every database without this setting or when `AUTH_ISSUER` is not in `https`, which `psql` refuses. The client needs the device flow and the `granit` scope, as in `scripts/prepare-realm.sh`. Do not give this scope to the console: a client that has it can open the databases of whoever signs in to it.
 
@@ -118,7 +118,7 @@ The image is `ghcr.io/calada-cloud/api`, for `linux/amd64` and `linux/arm64`. Ev
 [granit](https://github.com/calada-cloud/granit#installing-a-published-version) has to be installed first. [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`, and needs two objects there that it does not contain:
 
 - a Secret `calada-api` with `DATABASE_URL`;
-- a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`, and `AUTH_PSQL_CLIENT_ID` to let people open databases from their workstation.
+- a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`, `AUTH_PSQL_CLIENT_ID` to let people open databases from their workstation, and `AUTH_CA` when the certificate of FerrisKey comes from a private authority.
 
 Then, with `ref` set to a commit SHA of `main`:
 

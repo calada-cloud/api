@@ -9,7 +9,7 @@ use axum::{
 };
 use calada_api::router::router;
 use calada_auth::{
-    FerrisKeyVerifier, KeyRefresh,
+    Authorities, FerrisKeyVerifier, KeyRefresh,
     testing::{AUDIENCE, FakeIssuer},
 };
 use calada_core::{
@@ -28,7 +28,12 @@ use tower::ServiceExt;
 
 fn api(pool: &PgPool, issuer: &FakeIssuer) -> Router {
     let marc = PersonId::try_from("marc".to_owned()).unwrap();
-    let verifier = FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, KeyRefresh::default());
+    let verifier = FerrisKeyVerifier::new(
+        issuer.issuer(),
+        AUDIENCE,
+        &Authorities::default(),
+        KeyRefresh::default(),
+    );
     let state = AppState {
         usecase: CaladaUseCase::new(
             pool.clone(),

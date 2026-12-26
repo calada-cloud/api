@@ -4,4 +4,7 @@ pub mod infrastructure;
 pub mod testing;
 
 pub use domain::{errors::AuthError, ports::TokenVerifier};
-pub use infrastructure::ferriskey::{FerrisKeyVerifier, KeyRefresh};
+pub use infrastructure::{
+    authorities::{Authorities, InvalidAuthorities},
+    ferriskey::{FerrisKeyVerifier, KeyRefresh},
+};

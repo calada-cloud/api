@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use calada_auth::{
-    AuthError, FerrisKeyVerifier, KeyRefresh, TokenVerifier,
+    AuthError, Authorities, FerrisKeyVerifier, InvalidAuthorities, KeyRefresh, TokenVerifier,
     testing::{AUDIENCE, FakeIssuer, SigningKey, now},
 };
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -16,7 +16,7 @@ const NO_PAUSE: KeyRefresh = KeyRefresh {
 };
 
 fn verifier(issuer: &FakeIssuer, refresh: KeyRefresh) -> FerrisKeyVerifier {
-    FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, refresh).unwrap()
+    FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, &Authorities::default(), refresh).unwrap()
 }
 
 fn is_rejected<T>(result: &Result<T, AuthError>) -> bool {
@@ -162,7 +162,8 @@ async fn known_keys_still_work_while_the_issuer_is_down() {
 async fn an_issuer_that_announces_another_name_is_not_trusted() {
     let issuer = FakeIssuer::start().await;
     let alias = issuer.issuer().replace("127.0.0.1", "localhost");
-    let verifier = FerrisKeyVerifier::new(&alias, AUDIENCE, NO_PAUSE).unwrap();
+    let verifier =
+        FerrisKeyVerifier::new(&alias, AUDIENCE, &Authorities::default(), NO_PAUSE).unwrap();
     let mut claims = issuer.claims("id-1");
     claims["iss"] = json!(alias);
     let result = verifier.verify(&issuer.key.sign(&claims)).await;
@@ -170,4 +171,37 @@ async fn an_issuer_that_announces_another_name_is_not_trusted() {
         matches!(result, Err(AuthError::Unavailable(_))),
         "{result:?}"
     );
+}
+
+#[tokio::test]
+async fn a_private_authority_is_trusted_only_when_it_is_given() {
+    let (issuer, authority) = FakeIssuer::start_private().await;
+    let token = issuer.token("id-1");
+    let trusting = |authorities: &Authorities| {
+        FerrisKeyVerifier::new(issuer.issuer(), AUDIENCE, authorities, NO_PAUSE).unwrap()
+    };
+    let person = trusting(&authority.parse().unwrap()).verify(&token).await;
+    assert_eq!(person.unwrap().id.as_str(), "id-1");
+
+    let (_, another) = FakeIssuer::start_private().await;
+    for authorities in [Authorities::default(), another.parse().unwrap()] {
+        let result = trusting(&authorities).verify(&token).await;
+        assert!(matches!(result, Err(AuthError::Unavailable(_))));
+    }
+    let both = format!("{another}{authority}").parse().unwrap();
+    assert!(trusting(&both).verify(&token).await.is_ok());
+}
+
+#[test]
+fn an_authority_that_is_not_a_certificate_is_refused() {
+    let read = |pem: &str| pem.parse::<Authorities>();
+    assert!(matches!(
+        read("/etc/ssl/authority.pem"),
+        Err(InvalidAuthorities::Missing)
+    ));
+    let broken = "-----BEGIN CERTIFICATE-----\nY2FsYWRh\n-----END CERTIFICATE-----\n";
+    assert!(matches!(
+        read(broken),
+        Err(InvalidAuthorities::Unreadable(_))
+    ));
 }

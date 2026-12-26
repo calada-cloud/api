@@ -4,7 +4,7 @@ use calada_core::domain::person::Person;
 use jsonwebtoken::{Algorithm, Validation};
 
 pub use super::keys::KeyRefresh;
-use super::keys::SigningKeys;
+use super::{authorities::Authorities, keys::SigningKeys};
 use crate::domain::{claims::Claims, errors::AuthError, ports::TokenVerifier};
 
 const LEEWAY_SECS: u64 = 30;
@@ -16,7 +16,12 @@ pub struct FerrisKeyVerifier {
 }
 
 impl FerrisKeyVerifier {
-    pub fn new(issuer: &str, audience: &str, refresh: KeyRefresh) -> Result<Self, reqwest::Error> {
+    pub fn new(
+        issuer: &str,
+        audience: &str,
+        authorities: &Authorities,
+        refresh: KeyRefresh,
+    ) -> Result<Self, reqwest::Error> {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[issuer]);
         validation.set_audience(&[audience]);
@@ -24,7 +29,7 @@ impl FerrisKeyVerifier {
         validation.validate_nbf = true;
         validation.leeway = LEEWAY_SECS;
         Ok(Self {
-            keys: Arc::new(SigningKeys::new(issuer, refresh)?),
+            keys: Arc::new(SigningKeys::new(issuer, authorities, refresh)?),
             validation: Arc::new(validation),
         })
     }
