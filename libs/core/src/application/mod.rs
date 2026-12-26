@@ -18,6 +18,7 @@ use crate::{
     domain::{
         person::{InfraTeam, PersonId},
         resources::Resources,
+        service::connection::DatabaseSignIn,
     },
     infrastructure::{kubernetes::KubernetesPlatform, postgres},
 };
@@ -30,6 +31,8 @@ pub struct CaladaUseCase {
     infra: Arc<InfraTeam>,
     /// What a new team starts with
     team_quota: Resources,
+    /// `None` when people cannot open a database from their workstation
+    sign_in: Option<Arc<DatabaseSignIn>>,
     /// The names already written, so that a request does not cost a write.
     signed_in: Arc<RwLock<HashMap<PersonId, String>>>,
 }
@@ -46,7 +49,15 @@ impl CaladaUseCase {
             platform,
             infra: Arc::new(infra),
             team_quota,
+            sign_in: None,
             signed_in: Arc::default(),
+        }
+    }
+
+    pub fn with_database_sign_in(self, sign_in: Option<DatabaseSignIn>) -> Self {
+        Self {
+            sign_in: sign_in.map(Arc::new),
+            ..self
         }
     }
 

@@ -63,6 +63,7 @@ impl CaladaUseCase {
             database,
             created_by: None,
             access_names: Vec::new(),
+            connection: None,
         })
     }
 
@@ -101,6 +102,7 @@ impl CaladaUseCase {
             database,
             created_by: Some(creation.actor),
             access_names: Vec::new(),
+            connection: None,
         })
     }
 
@@ -278,6 +280,10 @@ impl CaladaUseCase {
                     _ => access.id.clone(),
                 })
                 .collect(),
+            connection: self
+                .sign_in
+                .as_deref()
+                .and_then(|sign_in| sign_in.connection(&database)),
             database,
         })
     }

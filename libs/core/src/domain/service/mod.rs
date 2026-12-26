@@ -1,5 +1,6 @@
 pub mod access;
 pub mod change;
+pub mod connection;
 pub mod creation;
 pub mod ports;
 
@@ -8,7 +9,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 use uuid::Uuid;
 
-use self::access::Beneficiary;
+use self::{access::Beneficiary, connection::Connection};
 use super::{
     audit::Change,
     identifier::Identifier,
@@ -33,6 +34,7 @@ pub struct Database {
     pub created_at: Timestamp,
     pub created_by: Option<PersonId>,
     pub endpoint: Option<Endpoint>,
+    pub external_endpoint: Option<Endpoint>,
     pub access: AccessList,
     pub backup_settings: BackupSettings,
     pub retain_days: i64,
@@ -64,6 +66,7 @@ pub struct DatabaseDetails {
     pub database: Database,
     pub created_by: Option<Person>,
     pub access_names: Vec<String>,
+    pub connection: Option<Connection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -321,6 +321,7 @@ paths:
                 createdAt: '2026-12-25T09:12:00Z'
                 createdBy: {id: lea.martin@example.org, name: Léa Martin}
                 endpoint: null
+                connection: null
                 access: {state: unconfirmed, items: []}
                 backups: []
                 backupSettings: {enabled: true, schedule: 0 3 * * *, retentionDays: 14}
@@ -1961,6 +1962,12 @@ components:
             createdAt: '2026-11-03T08:20:11Z'
             createdBy: {id: karim.haddad@example.org, name: Karim Haddad}
             endpoint: {host: boutique-db-rw.boutique.svc, port: 5432}
+            connection:
+              host: boutique-db.boutique.db.example.org
+              port: 5432
+              database: app
+              issuer: https://id.example.org/realms/calada
+              clientId: psql
             access:
               state: confirmed
               items:
@@ -2882,6 +2889,7 @@ components:
           required:
             - createdBy
             - endpoint
+            - connection
             - access
             - backups
             - backupSettings
@@ -2897,6 +2905,14 @@ components:
               description: Where to reach the service from inside the platform. `null` until it exists.
               oneOf:
                 - $ref: '#/components/schemas/Endpoint'
+                - type: 'null'
+            connection:
+              description: |
+                How a person opens the database from their workstation. `null` when they cannot: the database
+                runs PostgreSQL 17, it has no address outside the platform yet, or the platform has no sign-in
+                for databases.
+              oneOf:
+                - $ref: '#/components/schemas/Connection'
                 - type: 'null'
             access:
               $ref: '#/components/schemas/AccessList'
@@ -3119,6 +3135,31 @@ components:
           type: string
         port:
           type: integer
+    Connection:
+      type: object
+      description: |
+        What `psql` 18 needs, except the PostgreSQL role. The role follows the access of the person: `read`
+        for `read`, `write` for `write` and `app` for `admin`.
+
+        The certificate of the database is signed by an authority that workstations already trust. The client
+        sends a token, so it always checks the certificate and the host: `sslmode=verify-full` and
+        `sslrootcert=system`.
+      required: [host, port, database, issuer, clientId]
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+        database:
+          type: string
+          description: The name of the database in PostgreSQL. It is not the name of the service.
+        issuer:
+          type: string
+          format: uri
+          description: The FerrisKey realm to sign in to, exactly as in the `iss` of its tokens.
+        clientId:
+          type: string
+          description: The public FerrisKey client to sign in with.
     BeneficiaryKind:
       type: string
       enum: [User, Group, Application, Agent]

@@ -4,6 +4,7 @@ use calada_core::domain::{
     service::{
         AccessState, Availability, Backup, BackupSettings, Database, DatabaseDetails,
         DeletedDatabase, Endpoint, LastRequest, RefusalReason, RestoredFrom, Usage,
+        connection::Connection,
     },
 };
 use calada_handlers::resources::ResourcesResponse;
@@ -42,6 +43,9 @@ pub struct DatabaseDetailsResponse {
     created_by: Option<CreatorResponse>,
     #[schema(required)]
     endpoint: Option<EndpointResponse>,
+    /// `null` when nobody can open the database from their workstation
+    #[schema(required)]
+    connection: Option<ConnectionResponse>,
     access: AccessListResponse,
     backups: Vec<String>,
     backup_settings: BackupSettingsResponse,
@@ -130,6 +134,18 @@ pub struct CreatorResponse {
 pub struct EndpointResponse {
     host: String,
     port: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = Connection)]
+pub struct ConnectionResponse {
+    host: String,
+    port: i64,
+    /// The name of the database in PostgreSQL
+    database: &'static str,
+    issuer: String,
+    client_id: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -230,6 +246,7 @@ impl From<DatabaseDetails> for DatabaseDetailsResponse {
         Self {
             created_by: details.created_by.map(Into::into),
             endpoint: database.endpoint.take().map(Into::into),
+            connection: details.connection.map(Into::into),
             access: AccessListResponse {
                 state: database.access.state.into(),
                 items: items
@@ -330,6 +347,18 @@ impl From<Endpoint> for EndpointResponse {
         Self {
             host: endpoint.host,
             port: endpoint.port,
+        }
+    }
+}
+
+impl From<Connection> for ConnectionResponse {
+    fn from(connection: Connection) -> Self {
+        Self {
+            host: connection.endpoint.host,
+            port: connection.endpoint.port,
+            database: connection.database,
+            issuer: connection.issuer,
+            client_id: connection.client_id,
         }
     }
 }

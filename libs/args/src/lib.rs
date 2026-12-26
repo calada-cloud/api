@@ -56,6 +56,11 @@ pub struct AuthArgs {
     )]
     pub audience: String,
 
+    /// The public FerrisKey client that people open databases with. Without it, the API does not say
+    /// how to connect.
+    #[arg(long = "auth-psql-client-id", env = "AUTH_PSQL_CLIENT_ID", value_parser = NonEmptyStringValueParser::new())]
+    pub psql_client_id: Option<String>,
+
     /// The `sub` claims of the infra team, separated by commas
     #[arg(long = "infra-team", env = "INFRA_TEAM", value_delimiter = ',')]
     pub infra_team: Vec<String>,
