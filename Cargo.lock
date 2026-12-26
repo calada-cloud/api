@@ -492,6 +492,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "axum-extra",
+ "calada-common",
  "calada-core",
  "calada-handlers",
  "calada-handlers-teams",
@@ -557,6 +558,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "axum-extra",
+ "calada-common",
  "calada-core",
  "calada-handlers",
  "serde",

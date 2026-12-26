@@ -49,8 +49,12 @@ impl PendingCreation {
             organization: &self.team.organization,
             team: Some(&self.team),
             project: Some(&self.project),
-            database: self.database.as_ref().map(|database| &database.name),
+            database: self
+                .database
+                .as_ref()
+                .map(|database| database.name.as_str()),
             beneficiary: None,
+            member: None,
             changes: &self.changes,
         }
     }

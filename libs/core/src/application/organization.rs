@@ -3,9 +3,13 @@ use calada_macros::transactional;
 
 use super::CaladaUseCase;
 use crate::domain::{
+    creation::Decision,
     identifier::Identifier,
-    organization::{OrganizationDetails, OrganizationRole, ports::OrganizationRepository},
-    person::Caller,
+    organization::{
+        OrganizationDetails, OrganizationRole, ports::OrganizationRepository,
+        service::OrganizationMembership,
+    },
+    person::{Caller, PersonId},
     team::{
         Organization, TeamDetails, may_see_organization,
         ports::{TeamRepository, TeamSelection},
@@ -13,6 +17,66 @@ use crate::domain::{
 };
 
 impl CaladaUseCase {
+    pub async fn set_organization_member(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        person: &PersonId,
+        role: OrganizationRole,
+    ) -> Result<(), CoreError> {
+        let changed = self.change_organization_member(caller, organization, person, role);
+        changed.await?.into_result()
+    }
+
+    pub async fn remove_organization_member(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<(), CoreError> {
+        let removed = self.drop_organization_member(caller, organization, person);
+        removed.await?.into_result()
+    }
+
+    #[transactional(organization, team, person, project, audit)]
+    async fn change_organization_member(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        person: &PersonId,
+        role: OrganizationRole,
+    ) -> Result<Decision<()>, CoreError> {
+        OrganizationMembership {
+            organizations: organization_repository,
+            teams: team_repository,
+            people: person_repository,
+            projects: project_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .set_role(caller, organization, person, role)
+        .await
+    }
+
+    #[transactional(organization, team, person, project, audit)]
+    async fn drop_organization_member(
+        &self,
+        caller: &Caller,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<Decision<()>, CoreError> {
+        OrganizationMembership {
+            organizations: organization_repository,
+            teams: team_repository,
+            people: person_repository,
+            projects: project_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .remove(caller, organization, person)
+        .await
+    }
+
     #[transactional(organization)]
     pub async fn list_organizations(
         &self,

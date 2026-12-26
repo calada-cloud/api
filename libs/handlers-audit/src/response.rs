@@ -154,7 +154,7 @@ impl From<AuditRecord> for AuditEntryResponse {
                 id: beneficiary.who.id,
                 name: beneficiary.who.name,
             }),
-            member: None,
+            member: entry.member.map(Into::into),
             changes: entry.changes.into_iter().map(Into::into).collect(),
             error: entry.error,
         }

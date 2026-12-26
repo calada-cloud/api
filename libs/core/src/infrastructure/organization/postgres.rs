@@ -105,6 +105,89 @@ impl OrganizationRepository for PgOrganizationRepository<'_> {
         .transpose()
     }
 
+    async fn lock_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<Option<OrganizationRole>, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query_scalar!(
+            r#"
+            SELECT role FROM directory.organization_members
+            WHERE organization_id = $1 AND person_id = $2 FOR UPDATE
+            "#,
+            organization.as_str(),
+            person.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .map(OrganizationRole::try_from)
+        .transpose()
+        .map_err(invalid_row)
+    }
+
+    async fn join(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<bool, CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.organization_members (organization_id, person_id, role)
+            VALUES ($1, $2, 'member')
+            ON CONFLICT (organization_id, person_id) DO NOTHING
+            "#,
+            organization.as_str(),
+            person.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(map_sqlx_error)
+    }
+
+    async fn set_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+        role: OrganizationRole,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            r#"
+            INSERT INTO directory.organization_members (organization_id, person_id, role)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (organization_id, person_id) DO UPDATE SET role = excluded.role
+            "#,
+            organization.as_str(),
+            person.as_str(),
+            role.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
+    async fn remove_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "DELETE FROM directory.organization_members WHERE organization_id = $1 AND person_id = $2",
+            organization.as_str(),
+            person.as_str(),
+        )
+        .execute(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
     async fn members(
         &mut self,
         organization: &Identifier,

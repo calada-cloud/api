@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use super::{
     creation::ProjectRef,
-    identifier::Identifier,
     person::Person,
     service::access::Beneficiary,
     team::{Organization, Team},
@@ -27,6 +26,10 @@ pub enum AuditAction {
     QuotaUpdate,
     RuleUpdate,
     OrganizationQuotaUpdate,
+    MemberSet,
+    MemberRemove,
+    OrganizationMemberSet,
+    OrganizationMemberRemove,
 }
 
 impl AuditAction {
@@ -43,6 +46,10 @@ impl AuditAction {
             Self::QuotaUpdate => "quota.update",
             Self::RuleUpdate => "rule.update",
             Self::OrganizationQuotaUpdate => "organization_quota.update",
+            Self::MemberSet => "member.set",
+            Self::MemberRemove => "member.remove",
+            Self::OrganizationMemberSet => "organization_member.set",
+            Self::OrganizationMemberRemove => "organization_member.remove",
         }
     }
 }
@@ -108,7 +115,39 @@ pub struct AuditEntry<'a> {
     pub team: Option<&'a Team>,
     /// `None` when the change is about a team
     pub project: Option<&'a ProjectRef>,
-    pub database: Option<&'a Identifier>,
+    pub database: Option<&'a str>,
     pub beneficiary: Option<AuditedBeneficiary<'a>>,
+    pub member: Option<&'a Person>,
     pub changes: &'a [Change],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MembershipChange<'a> {
+    pub actor: &'a Person,
+    pub organization: &'a Organization,
+    pub member: &'a Person,
+}
+
+impl<'a> MembershipChange<'a> {
+    pub fn entry(
+        self,
+        action: AuditAction,
+        team: Option<&'a Team>,
+        outcome: AuditOutcome,
+        changes: &'a [Change],
+    ) -> AuditEntry<'a> {
+        AuditEntry {
+            id: Uuid::now_v7(),
+            actor: self.actor,
+            action,
+            outcome,
+            organization: self.organization,
+            team,
+            project: None,
+            database: None,
+            beneficiary: None,
+            member: Some(self.member),
+            changes,
+        }
+    }
 }

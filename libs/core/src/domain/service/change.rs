@@ -272,8 +272,9 @@ where
                 id: project.id.clone(),
                 name: project.name.clone(),
             }),
-            database: Some(attempt.name),
+            database: Some(attempt.name.as_str()),
             beneficiary: attempt.beneficiary,
+            member: None,
             changes: &attempt.changes,
         };
         // The platform has already changed: this line remains if the entry cannot be written.

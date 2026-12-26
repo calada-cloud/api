@@ -3,16 +3,47 @@ use calada_macros::transactional;
 
 use super::CaladaUseCase;
 use crate::domain::{
+    creation::Decision,
     identifier::Identifier,
     organization::ports::OrganizationRepository,
-    person::Caller,
+    person::{Caller, PersonId},
     team::{
-        TeamDetails, may_list_teams, may_see_team,
+        Role, TeamDetails, may_list_teams, may_see_team,
         ports::{TeamRepository, TeamSelection},
+        service::TeamMembership,
     },
 };
 
 impl CaladaUseCase {
+    pub async fn set_member(
+        &self,
+        caller: &Caller,
+        team: &Identifier,
+        person: &PersonId,
+        role: Option<Role>,
+    ) -> Result<(), CoreError> {
+        let changed = self.change_member(caller, team, person, role).await?;
+        changed.into_result()
+    }
+
+    #[transactional(organization, team, person, audit)]
+    async fn change_member(
+        &self,
+        caller: &Caller,
+        team: &Identifier,
+        person: &PersonId,
+        role: Option<Role>,
+    ) -> Result<Decision<()>, CoreError> {
+        TeamMembership {
+            organizations: organization_repository,
+            teams: team_repository,
+            people: person_repository,
+            audit: audit_repository,
+        }
+        .set_role(caller, team, person, role)
+        .await
+    }
+
     #[transactional(team)]
     pub async fn list_teams(&self, caller: &Caller) -> Result<Vec<TeamDetails>, CoreError> {
         may_list_teams(caller).into_result()?;

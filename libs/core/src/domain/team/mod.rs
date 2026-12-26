@@ -1,4 +1,5 @@
 pub mod ports;
+pub mod service;
 
 use calada_common::CoreError;
 use thiserror::Error;
@@ -107,6 +108,31 @@ pub fn may_change_quotas(
     }
 }
 
+pub fn may_change_members(
+    caller: &Caller,
+    role: Option<Role>,
+    organization_role: Option<OrganizationRole>,
+) -> Access {
+    match (role, organization_role) {
+        _ if caller.infra => Access::Granted,
+        (Some(Role::Owner), _) | (_, Some(OrganizationRole::Owner)) => Access::Granted,
+        (Some(_), _) | (None, Some(OrganizationRole::Member)) => Access::Forbidden,
+        (None, None) => Access::Hidden,
+    }
+}
+
+pub fn check_owner_remains(
+    current: Option<Role>,
+    next: Option<Role>,
+    another_owner: bool,
+) -> Result<(), CoreError> {
+    let steps_down = current == Some(Role::Owner) && next != Some(Role::Owner);
+    match steps_down && !another_owner {
+        true => Err(CoreError::LastOwner),
+        false => Ok(()),
+    }
+}
+
 pub fn may_change_services(caller: &Caller, role: Option<Role>) -> Access {
     match role {
         _ if caller.infra => Access::Granted,
@@ -147,5 +173,58 @@ pub fn may_list_people(caller: &Caller, owns_a_team_or_an_organization: bool) ->
     match caller.infra || owns_a_team_or_an_organization {
         true => Access::Granted,
         false => Access::Forbidden,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::person::{InfraTeam, PersonId};
+
+    fn caller(infra: bool) -> Caller {
+        let person = Person {
+            id: PersonId::try_from("karim".to_owned()).unwrap(),
+            name: "Karim Haddad".into(),
+        };
+        let team = infra.then(|| person.id.clone());
+        InfraTeam::from_iter(team).identify(person)
+    }
+
+    #[test]
+    fn only_owners_and_the_infra_team_change_members() {
+        use OrganizationRole as Org;
+        for (infra, role, organization_role, expected) in [
+            (true, None, None, Access::Granted),
+            (false, Some(Role::Owner), Some(Org::Member), Access::Granted),
+            (false, None, Some(Org::Owner), Access::Granted),
+            (false, Some(Role::Viewer), Some(Org::Owner), Access::Granted),
+            (
+                false,
+                Some(Role::Developer),
+                Some(Org::Member),
+                Access::Forbidden,
+            ),
+            (false, Some(Role::Viewer), None, Access::Forbidden),
+            (false, None, Some(Org::Member), Access::Forbidden),
+            (false, None, None, Access::Hidden),
+        ] {
+            let access = may_change_members(&caller(infra), role, organization_role);
+            assert_eq!(access, expected, "{infra} {role:?} {organization_role:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_owner_neither_leaves_nor_steps_down() {
+        let owner = Some(Role::Owner);
+        for next in [None, Some(Role::Developer), Some(Role::Viewer)] {
+            assert_eq!(
+                check_owner_remains(owner, next, false),
+                Err(CoreError::LastOwner)
+            );
+            assert_eq!(check_owner_remains(owner, next, true), Ok(()));
+        }
+        assert_eq!(check_owner_remains(owner, owner, false), Ok(()));
+        assert_eq!(check_owner_remains(Some(Role::Viewer), None, false), Ok(()));
+        assert_eq!(check_owner_remains(None, None, false), Ok(()));
     }
 }

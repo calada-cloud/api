@@ -43,6 +43,8 @@ struct EntryRow {
     beneficiary_kind: Option<String>,
     beneficiary_id: Option<String>,
     beneficiary_name: Option<String>,
+    member_id: Option<String>,
+    member_name: Option<String>,
     changes: Value,
     error: Option<Value>,
 }
@@ -74,6 +76,7 @@ impl TryFrom<EntryRow> for AuditRecord {
                 .beneficiary_kind
                 .zip(beneficiary)
                 .map(|(kind, who)| BeneficiaryRecord { kind, who }),
+            member: named(row.member_id, row.member_name),
             changes: serde_json::from_value(row.changes).map_err(invalid_row)?,
             error: row.error,
         })
@@ -97,9 +100,11 @@ impl AuditRepository for PgAuditRepository<'_> {
             INSERT INTO audit.entries
                 (id, actor_id, actor_name, action, outcome, team_id, team_name, project_id, project_name,
                  changes, error, service_kind, service_name,
-                 beneficiary_kind, beneficiary_id, beneficiary_name, organization_id, organization_name)
+                 beneficiary_kind, beneficiary_id, beneficiary_name, organization_id, organization_name,
+                 member_id, member_name)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12, $13, $14, $15, $16, $17)
+                    CASE WHEN $12::text IS NOT NULL THEN 'database' END, $12, $13, $14, $15, $16, $17,
+                    $18, $19)
             "#,
             entry.id,
             entry.actor.id.as_str(),
@@ -112,12 +117,14 @@ impl AuditRepository for PgAuditRepository<'_> {
             entry.project.map(|project| project.name.as_str()),
             changes,
             error,
-            entry.database.map(Identifier::as_str),
+            entry.database,
             beneficiary.map(|beneficiary| beneficiary.kind().as_str()),
             beneficiary.map(Beneficiary::id),
             entry.beneficiary.map(|found| found.name),
             entry.organization.id.as_str(),
             entry.organization.name,
+            entry.member.map(|member| member.id.as_str()),
+            entry.member.map(|member| member.name.as_str()),
         )
         .execute(&mut ***tx)
         .await
@@ -154,7 +161,7 @@ impl AuditRepository for PgAuditRepository<'_> {
             SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS "at!", actor_id, actor_name,
                    action, outcome, organization_id, organization_name, team_id, team_name, project_id,
                    project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,
-                   beneficiary_name, changes, error
+                   beneficiary_name, member_id, member_name, changes, error
             FROM audit.entries
             WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'
               AND (at, id) < ('epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond', $3::uuid)
@@ -195,7 +202,7 @@ impl AuditRepository for PgAuditRepository<'_> {
             SELECT id, (extract(epoch FROM at) * 1000000)::bigint AS "at!", actor_id, actor_name,
                    action, outcome, organization_id, organization_name, team_id, team_name, project_id,
                    project_name, service_kind, service_name, beneficiary_kind, beneficiary_id,
-                   beneficiary_name, changes, error
+                   beneficiary_name, member_id, member_name, changes, error
             FROM audit.entries WHERE id = $1
             "#,
             entry,

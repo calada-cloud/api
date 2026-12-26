@@ -20,6 +20,31 @@ pub trait OrganizationRepository: Send {
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<(Organization, Option<OrganizationRole>)>, CoreError>> + Send;
 
+    fn lock_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<Option<OrganizationRole>, CoreError>> + Send;
+
+    fn join(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+
+    fn set_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+        role: OrganizationRole,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    fn remove_member(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
     /// Sorted by name.
     fn members(
         &mut self,
