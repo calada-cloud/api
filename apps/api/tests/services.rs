@@ -3,10 +3,10 @@
 mod support;
 
 use axum::http::StatusCode;
-use calada_core::testing::Failure;
+use calada_core::{domain::service::connection::DatabaseSignIn, testing::Failure};
 use futures::future::join_all;
 use serde_json::{Value, json};
-use support::{Platform, with_platform};
+use support::{Platform, with_platform, with_sign_in};
 
 const SERVICES: &str = "/projects/boutique/services";
 
@@ -70,6 +70,7 @@ async fn a_developer_creates_a_database_and_sees_it_go_online() {
                 "createdAt": "2026-12-25T09:12:00Z",
                 "createdBy": {"id": "lea", "name": "Léa Martin"},
                 "endpoint": null,
+                "connection": null,
                 "access": {"state": "unconfirmed", "items": []},
                 "backups": [],
                 "backupSettings": {"enabled": true, "schedule": "0 3 * * *", "retentionDays": 30},
@@ -139,6 +140,54 @@ async fn a_developer_creates_a_database_and_sees_it_go_online() {
         assert_eq!(platform.pending().await, 0);
     })
     .await;
+}
+
+/// What the API says of a database that runs `version`, with this address outside the platform.
+async fn connection(sign_in: Option<DatabaseSignIn>, version: &str, outside: Value) -> Value {
+    let mut connection = Value::Null;
+    with_sign_in(sign_in, async |platform| {
+        add_project(&platform, "karim", "produit-web", "Boutique").await;
+        let mut request = small("commandes-db");
+        request["version"] = json!(version);
+        let (status, _) = platform.post("lea", SERVICES, request).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let running = json!({
+            "observedGeneration": 1,
+            "endpoint": {"host": "commandes-db-rw.boutique.svc", "port": 5432},
+            "externalEndpoint": outside,
+            "version": version,
+        });
+        platform
+            .cluster
+            .set_status("boutique", "commandes-db", running);
+        let path = format!("{SERVICES}/commandes-db");
+        let (status, mut seen) = platform.get("paul", &path).await;
+        assert_eq!(status, StatusCode::OK);
+        connection = seen["connection"].take();
+    })
+    .await;
+    connection
+}
+
+#[tokio::test]
+async fn a_database_says_how_to_connect_only_when_it_would_work() {
+    let issuer = "https://id.example.org/realms/calada";
+    let sign_in = || DatabaseSignIn::new(issuer.to_owned(), "psql".to_owned());
+    let host = "commandes-db.boutique.db.example.org";
+    let outside = json!({"host": host, "port": 5432});
+    let complete = json!({
+        "host": host, "port": 5432, "database": "app", "issuer": issuer, "clientId": "psql",
+    });
+    let (open, old, inside_only, not_configured) = tokio::join!(
+        connection(sign_in(), "18", outside.clone()),
+        connection(sign_in(), "17", outside.clone()),
+        connection(sign_in(), "18", Value::Null),
+        connection(None, "18", outside.clone()),
+    );
+    assert_eq!(open, complete);
+    assert_eq!(old, Value::Null);
+    assert_eq!(inside_only, Value::Null);
+    assert_eq!(not_configured, Value::Null);
 }
 
 #[tokio::test]

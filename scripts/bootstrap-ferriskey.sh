@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the realm, the console client and sample accounts in a local FerrisKey.
+# Creates the realm, the clients of the console and of psql, and sample accounts in a local FerrisKey.
 # For development only: every sample account has the password below.
 set -euo pipefail
 
@@ -47,6 +47,30 @@ if [[ -z $scope ]]; then
 fi
 if [[ -z $(id_of "/realms/$REALM/clients/$console/client-scopes" name "$AUDIENCE") ]]; then
   admin PUT "/realms/$REALM/clients/$console/default-client-scopes/$scope" >/dev/null
+fi
+
+psql=$(id_of "/realms/$REALM/clients" client_id psql)
+if [[ -z $psql ]]; then
+  admin POST "/realms/$REALM/clients" '{
+    "client_id": "psql", "name": "psql", "client_type": "public", "protocol": "openid-connect",
+    "public_client": true, "service_account_enabled": false, "direct_access_grants_enabled": false,
+    "oauth_device_code_grant_enabled": true, "enabled": true
+  }' >/dev/null
+  psql=$(id_of "/realms/$REALM/clients" client_id psql)
+fi
+
+# Never give this scope to the console: a client that has it can open the databases of whoever signs in.
+granit=$(id_of "/realms/$REALM/client-scopes" name granit)
+if [[ -z $granit ]]; then
+  admin POST "/realms/$REALM/client-scopes" '{"name": "granit", "protocol": "openid-connect", "is_default": false}' >/dev/null
+  granit=$(id_of "/realms/$REALM/client-scopes" name granit)
+  admin POST "/realms/$REALM/client-scopes/$granit/protocol-mappers" \
+    '{"name": "audience", "mapper_type": "oidc-audience-mapper", "config": {"included.client.audience": "granit", "access.token.claim": "true"}}' >/dev/null
+  admin POST "/realms/$REALM/client-scopes/$granit/protocol-mappers" \
+    '{"name": "groups", "mapper_type": "oidc-group-membership-mapper", "config": {"claim.name": "groups", "prefix.org": "true", "access.token.claim": "true"}}' >/dev/null
+fi
+if [[ -z $(id_of "/realms/$REALM/clients/$psql/client-scopes" name granit) ]]; then
+  admin PUT "/realms/$REALM/clients/$psql/default-client-scopes/$granit" >/dev/null
 fi
 
 while read -r username firstname lastname; do

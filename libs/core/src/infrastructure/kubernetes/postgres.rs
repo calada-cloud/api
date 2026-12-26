@@ -108,6 +108,7 @@ pub struct PostgresStatus {
     observed_generation: Option<i64>,
     conditions: Vec<Condition>,
     endpoint: Option<EndpointStatus>,
+    external_endpoint: Option<EndpointStatus>,
     usage: Option<UsageStatus>,
     version: Option<String>,
     ready_replicas: Option<i64>,
@@ -128,6 +129,13 @@ struct UsageStatus {
     memory: Option<String>,
     storage: Option<String>,
     measured_at: Option<Time>,
+}
+
+impl EndpointStatus {
+    fn complete(self) -> Option<Endpoint> {
+        let (host, port) = self.host.zip(self.port)?;
+        Some(Endpoint { host, port })
+    }
 }
 
 enum Said<'a> {
@@ -270,12 +278,11 @@ impl Postgres {
         let created_at = self.creation_timestamp().map(|at| at.0).unwrap_or_default();
         let generation = self.metadata.generation;
         let revision = self.metadata.resource_version.clone();
-        let status = self.status.unwrap_or_default();
+        let mut status = self.status.unwrap_or_default();
         let spec = self.spec;
         // The CRD validates quantities, so this one is only too large to be counted: it must
         // fill the quota rather than be ignored.
         let amount = |kind: ResourceKind, text: &str| kind.parse(text).unwrap_or(i64::MAX);
-        let endpoint = status.endpoint.clone().unwrap_or_default();
         Database {
             project,
             name,
@@ -292,10 +299,11 @@ impl Postgres {
             backup: status.backup(spec.backup.enabled),
             created_at,
             created_by: created_by.and_then(|id| PersonId::try_from(id).ok()),
-            endpoint: endpoint
-                .host
-                .zip(endpoint.port)
-                .map(|(host, port)| Endpoint { host, port }),
+            endpoint: status.endpoint.take().and_then(EndpointStatus::complete),
+            external_endpoint: status
+                .external_endpoint
+                .take()
+                .and_then(EndpointStatus::complete),
             access: AccessList {
                 state: status.access(),
                 items: spec.access.into_iter().map(Access::from).collect(),
@@ -560,6 +568,19 @@ mod tests {
         assert_eq!(database.resources.cpu_millicores, 500);
         assert_eq!(database.resources.memory_mib, 4096);
         assert_eq!(database.retain_days, 7);
+    }
+
+    #[test]
+    fn half_an_address_is_no_address() {
+        let outside = |status| database(json!({ "externalEndpoint": status })).external_endpoint;
+        let host = "boutique-db.boutique.db.example.org";
+        assert_eq!(outside(json!({ "host": host })), None);
+        assert_eq!(outside(json!({"port": 5432})), None);
+        let whole = Endpoint {
+            host: host.to_owned(),
+            port: 5432,
+        };
+        assert_eq!(outside(json!({"host": host, "port": 5432})), Some(whole));
     }
 
     #[test]

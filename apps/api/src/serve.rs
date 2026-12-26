@@ -7,6 +7,7 @@ use calada_core::{
     domain::{
         person::{InfraTeam, PersonId},
         resources::{ResourceKind, Resources},
+        service::connection::DatabaseSignIn,
     },
     infrastructure::{kubernetes::KubernetesPlatform, postgres},
 };
@@ -42,7 +43,15 @@ pub async fn run(args: ServeArgs) -> anyhow::Result<()> {
         .await
         .context("set KUBE_CONTEXT to run outside of the cluster")?;
     let infra = infra_team(args.auth.infra_team)?;
-    let usecase = CaladaUseCase::new(pool, platform, infra, team_quota);
+    let sign_in = args.auth.psql_client_id.and_then(|client_id| {
+        let sign_in = DatabaseSignIn::new(args.auth.issuer.clone(), client_id);
+        if sign_in.is_none() {
+            tracing::warn!("AUTH_PSQL_CLIENT_ID is ignored: psql needs an AUTH_ISSUER in https");
+        }
+        sign_in
+    });
+    let usecase =
+        CaladaUseCase::new(pool, platform, infra, team_quota).with_database_sign_in(sign_in);
     let state = AppState {
         usecase: usecase.clone(),
         verifier: FerrisKeyVerifier::new(

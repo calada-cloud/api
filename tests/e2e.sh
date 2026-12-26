@@ -72,6 +72,18 @@ kubectl -n calada rollout status deploy/ferriskey --timeout 180s
 
 forward ferriskey 14210:3333
 FERRISKEY_URL=http://localhost:14210 scripts/bootstrap-ferriskey.sh >"$work/people"
+FERRISKEY_URL=http://localhost:14210 scripts/bootstrap-ferriskey.sh >"$work/people-again"
+same "the realm is prepared twice with the same accounts" "$(<"$work/people")" "$(<"$work/people-again")"
+admin=$(curl -fsS http://localhost:14210/realms/master/protocol/openid-connect/token -d grant_type=password \
+  -d client_id=admin-cli -d username=admin -d password=admin | jq -r .access_token)
+realm() { # realm <path> <jq filter on the list>
+  curl -fsS "http://localhost:14210/realms/calada/$1" -H "Authorization: Bearer $admin" \
+    | jq -r "(if type == \"array\" then . else .data end) | $2"
+}
+has_granit() { realm "clients/$(realm clients ".[] | select(.client_id == \"$1\") | .id")/client-scopes" 'map(select(.name == "granit")) | length'; }
+same "it has one psql client and one granit scope" "1 1" \
+  "$(realm clients 'map(select(.client_id == "psql")) | length') $(realm client-scopes 'map(select(.name == "granit")) | length')"
+same "psql has the granit scope, and the console does not" "1 0" "$(has_granit psql) $(has_granit calada-console)"
 sub() { awk -v username="$1" '$1 == username { print $2 }' "$work/people"; }
 sed -e "s/0*-0000-0000-0000-000000000001/$(sub karim.haddad)/" \
   -e "s/0*-0000-0000-0000-000000000002/$(sub lea.martin)/" \

@@ -18,6 +18,7 @@ use calada_core::{
         directory::{Directory, file::DirectoryFile},
         person::{InfraTeam, PersonId},
         resources::Resources,
+        service::connection::DatabaseSignIn,
     },
     testing::{FakeCluster, with_database},
 };
@@ -37,6 +38,11 @@ pub struct Platform {
 /// Karim owns the team Produit web, Léa develops in it and Paul only looks. Samira owns Données.
 /// Marc is in the infra team.
 pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
+    with_sign_in(None, test).await;
+}
+
+/// The same platform, where people can sign in to databases.
+pub async fn with_sign_in(sign_in: Option<DatabaseSignIn>, test: impl AsyncFnOnce(Platform)) {
     with_database(async |pool| {
         import(&pool, teams()).await;
         let cluster = FakeCluster::default();
@@ -47,7 +53,8 @@ pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
             memory_mib: 4 * 1024,
             storage_mib: 20 * 1024,
         };
-        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra, team_quota);
+        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra, team_quota)
+            .with_database_sign_in(sign_in);
         let issuer = FakeIssuer::start().await;
         let state = AppState {
             usecase: usecase.clone(),

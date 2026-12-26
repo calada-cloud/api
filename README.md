@@ -47,6 +47,8 @@ curl -H "Authorization: Bearer $token" http://localhost:4200/api/v1/session
 
 The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, meant for `AUTH_AUDIENCE`. FerrisKey does not put `calada-api` in the audience by itself: the client needs a scope with an `oidc-audience-mapper`, as in `scripts/bootstrap-ferriskey.sh`. `AUTH_ISSUER` must be the exact `iss` of the tokens, and the API must reach FerrisKey at that address.
 
+`AUTH_PSQL_CLIENT_ID` names the public FerrisKey client that people open databases with. The details of a database then have a `connection`, with what `psql` 18 needs. It is `null` when the database runs PostgreSQL 17 or has no address outside the platform, and for every database without this setting or when `AUTH_ISSUER` is not in `https`, which `psql` refuses. The client needs the device flow and the `granit` scope, as in `scripts/bootstrap-ferriskey.sh`. Do not give this scope to the console: a client that has it can open the databases of whoever signs in to it.
+
 ## Teams
 
 Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
@@ -109,7 +111,7 @@ Every change leaves one entry in `audit.entries`, whether it was made, refused o
 [`deploy/calada-api.yaml`](deploy/calada-api.yaml) runs the API in the namespace `calada`. It needs an image named `calada-api:dev`, which is not published yet, and two objects that it does not contain:
 
 - a Secret `calada-api` with `DATABASE_URL`;
-- a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`.
+- a ConfigMap `calada-api` with `AUTH_ISSUER`, `INFRA_TEAM` and `ALLOWED_ORIGINS`, and `AUTH_PSQL_CLIENT_ID` to let people open databases from their workstation.
 
 `calada-api migrate` runs before each start. The service account can read and create namespaces, read, create, change and delete `postgreses`, and read and change `deletedservices`. It can list the nodes, the pods and the volume claims, for the quotas and `GET /platform`. This is in the whole cluster: Kubernetes cannot limit it to the namespaces of Calada. It cannot change or delete a namespace, and cannot read secrets.
 
