@@ -48,12 +48,12 @@ pub async fn with_sign_in(sign_in: Option<DatabaseSignIn>, test: impl AsyncFnOnc
         let cluster = FakeCluster::default();
         let marc = PersonId::try_from("marc".to_owned()).unwrap();
         let infra = InfraTeam::from_iter([marc]);
-        let team_quota = Resources {
+        let project_quota = Resources {
             cpu_millicores: 2000,
             memory_mib: 4 * 1024,
             storage_mib: 20 * 1024,
         };
-        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra, team_quota)
+        let usecase = CaladaUseCase::new(pool.clone(), cluster.platform(), infra, project_quota)
             .with_database_sign_in(sign_in);
         let issuer = FakeIssuer::start().await;
         let state = AppState {
@@ -90,13 +90,10 @@ pub fn teams() -> Value {
                 {"id": "lea", "name": "Léa Martin", "role": "developer"},
                 {"id": "paul", "name": "Paul Girard", "role": "viewer"},
             ],
-            "quota": {"cpu": "16", "memory": "32Gi", "storage": "500Gi"},
-            "maximum": {"database": {"memory": "16Gi"}},
         },
         {
             "id": "donnees", "name": "Données",
             "members": [{"id": "samira", "name": "Samira Benali", "role": "owner"}],
-            "quota": {"cpu": "8", "memory": "64Gi", "storage": "1Ti"},
         },
     ]}])
 }
@@ -186,6 +183,48 @@ impl Platform {
         };
         contract::check(&method, path, status, &body);
         (status, body)
+    }
+
+    /// Asks for a path that the contract does not have.
+    pub async fn get_unknown(&self, who: &str, path: &str) -> (StatusCode, Value) {
+        let request = Request::get(format!("/api/v1{path}"))
+            .header(AUTHORIZATION, format!("Bearer {}", self.issuer.token(who)))
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// Boutique, of Karim's team, with 16 cores, 32Gi, 500Gi and databases of 16Gi at most.
+    /// Statistiques, of Samira's team, with 8 cores, 64Gi and 1Ti.
+    pub async fn open_projects(&self) {
+        for (who, team, name) in [
+            ("karim", "produit-web", "Boutique"),
+            ("samira", "donnees", "Statistiques"),
+        ] {
+            let project = json!({"team": team, "name": name});
+            let (status, _) = self.post(who, "/projects", project).await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+        self.enlarge("boutique").await;
+        let sql = "UPDATE quotas.limits SET cpu_millicores = 8000, memory_mib = 65536,
+                       storage_mib = 1048576 WHERE project_id = 'statistiques'";
+        sqlx::query(sql).execute(&self.pool).await.unwrap();
+    }
+
+    /// Gives a project 16 cores, 32Gi and 500Gi, for databases of 16Gi at most.
+    pub async fn enlarge(&self, project: &str) {
+        for sql in [
+            "UPDATE quotas.limits SET cpu_millicores = 16000, memory_mib = 32768,
+                 storage_mib = 512000 WHERE project_id = $1",
+            "INSERT INTO quotas.rules (project_id, service_kind, mode, maximum_resource, maximum_amount)
+             VALUES ($1, 'database', 'limited', 'memory', 16384)",
+        ] {
+            let done = sqlx::query(sql).bind(project).execute(&self.pool).await;
+            assert_eq!(done.unwrap().rows_affected(), 1);
+        }
     }
 
     pub async fn text(&self, sql: &'static str) -> String {

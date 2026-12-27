@@ -17,9 +17,9 @@ use utoipa::ToSchema;
 use crate::{identifier, response::RuleResponse};
 
 #[derive(TypedPath, Deserialize)]
-#[typed_path("/teams/{team}/rules/{kind}", rejection(ApiError))]
+#[typed_path("/projects/{project}/rules/{kind}", rejection(ApiError))]
 pub struct RulePath {
-    team: String,
+    project: String,
     kind: String,
 }
 
@@ -86,10 +86,10 @@ impl TryFrom<SetRuleRequest> for RuleChange {
 
 #[utoipa::path(
     put,
-    path = "/api/v1/teams/{team}/rules/{kind}",
+    path = "/api/v1/projects/{project}/rules/{kind}",
     operation_id = "setRule",
     tag = crate::RULES_TAG,
-    params(("team" = String, Path), ("kind" = String, Path)),
+    params(("project" = String, Path), ("kind" = String, Path)),
     security(("bearer" = [])),
     request_body = SetRuleRequest,
     responses(
@@ -97,12 +97,12 @@ impl TryFrom<SetRuleRequest> for RuleChange {
         (status = 400, description = "A field is missing, unknown or malformed", body = ApiErrorResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only the owners of the organization and the infra team change rules", body = ApiErrorResponse),
-        (status = 404, description = "The team does not exist, or the caller is not in its organization", body = ApiErrorResponse),
+        (status = 404, description = "The project does not exist, or the caller is not in its organization", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]
 pub async fn handler(
-    RulePath { team, kind }: RulePath,
+    RulePath { project, kind }: RulePath,
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Body(request): Body<SetRuleRequest>,
@@ -110,8 +110,8 @@ pub async fn handler(
     if kind != "database" {
         return Err(CoreError::invalid("kind", "Use database.").into());
     }
-    let team = identifier(team)?;
+    let project = identifier(project)?;
     let change = RuleChange::try_from(request)?;
-    let change = async move { state.usecase.set_rule(&caller, &team, change).await };
+    let change = async move { state.usecase.set_rule(&caller, &project, change).await };
     Ok(Json(to_the_end(change).await?.into()))
 }

@@ -8,8 +8,8 @@ use support::{Platform, import, teams, with_platform};
 
 const EXEMPLE: &str = "/organizations/exemple/quota";
 const EVERY: &str = "/organization-quotas";
-const WEB: &str = "/teams/produit-web/quota";
-const RULE: &str = "/teams/produit-web/rules/database";
+const BOUTIQUE: &str = "/projects/boutique/quota";
+const RULE: &str = "/projects/boutique/rules/database";
 
 fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
     json!({"cpu": cpu, "memory": memory, "storage": storage})
@@ -25,8 +25,16 @@ fn machine(platform: &Platform, cpu: &str, memory: &str, storage: &str) {
         .set_node("lame-1", true, cpu, memory, storage);
 }
 
-async fn with_an_owner(test: impl AsyncFnOnce(Platform)) {
+async fn with_projects(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
+        platform.open_projects().await;
+        test(platform).await;
+    })
+    .await;
+}
+
+async fn with_an_owner(test: impl AsyncFnOnce(Platform)) {
+    with_projects(async |platform| {
         let mut organizations = teams();
         organizations[0]["members"] =
             json!([{"id": "olivia", "name": "Olivia Roux", "role": "owner"}]);
@@ -55,10 +63,8 @@ async fn entries(platform: &Platform, action: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn an_organization_says_what_each_team_received_and_uses() {
-    with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+async fn an_organization_says_what_each_project_received_and_uses() {
+    with_an_owner(async |platform| {
         for name in ["boutique-db", "stats-db"] {
             let request = json!({
                 "kind": "database", "name": name, "version": "18", "copies": 1,
@@ -74,38 +80,45 @@ async fn an_organization_says_what_each_team_received_and_uses() {
             StatusCode::NO_CONTENT
         );
 
-        let expected = json!({
-            "organization": {"id": "exemple", "name": "Exemple"},
-            "limit": resources("32", "128Gi", "2Ti"),
-            "given": resources("24", "96Gi", "1524Gi"),
-            "teams": [
-                {
-                    "team": {"id": "donnees", "name": "Données"},
-                    "limit": resources("8", "64Gi", "1Ti"),
-                    "used": resources("0", "0", "0"),
-                    "services": 0,
-                },
-                {
-                    "team": {"id": "produit-web", "name": "Produit web"},
-                    "limit": resources("16", "32Gi", "500Gi"),
-                    "used": resources("2", "4Gi", "20Gi"),
-                    "services": 1,
-                },
-            ],
+        let boutique = json!({
+            "project": {"id": "boutique", "name": "Boutique"},
+            "limit": resources("16", "32Gi", "500Gi"),
+            "used": resources("2", "4Gi", "20Gi"),
+            "services": 1,
         });
-        for who in ["paul", "samira", "marc"] {
+        let statistiques = json!({
+            "project": {"id": "statistiques", "name": "Statistiques"},
+            "limit": resources("8", "64Gi", "1Ti"),
+            "used": resources("0", "0", "0"),
+            "services": 0,
+        });
+        let expected = |projects: Value| {
+            json!({
+                "organization": {"id": "exemple", "name": "Exemple"},
+                "limit": resources("32", "128Gi", "2Ti"),
+                "given": resources("24", "96Gi", "1524Gi"),
+                "projects": projects,
+            })
+        };
+        let both = expected(json!([boutique, statistiques]));
+        for (who, seen) in [
+            ("paul", expected(json!([boutique]))),
+            ("samira", expected(json!([statistiques]))),
+            ("olivia", both.clone()),
+            ("marc", both.clone()),
+        ] {
             let (status, quota) = platform.get(who, EXEMPLE).await;
-            assert_eq!((status, &quota), (StatusCode::OK, &expected), "{who}");
+            assert_eq!((status, quota), (StatusCode::OK, seen), "{who}");
         }
         let (_, every) = platform.get("marc", EVERY).await;
-        assert_eq!(every, json!({"items": [expected]}));
+        assert_eq!(every, json!({ "items": [both] }));
     })
     .await;
 }
 
 #[tokio::test]
 async fn an_organization_grows_within_what_the_platform_has_left() {
-    with_platform(async |platform| {
+    with_projects(async |platform| {
         another_organization(&platform).await;
         machine(&platform, "40", "160Gi", "3Ti");
         let (status, quota) = platform
@@ -140,8 +153,8 @@ async fn an_organization_grows_within_what_the_platform_has_left() {
 }
 
 #[tokio::test]
-async fn an_organization_keeps_at_least_what_its_teams_received() {
-    with_platform(async |platform| {
+async fn an_organization_keeps_at_least_what_its_projects_received() {
+    with_projects(async |platform| {
         let (status, body) = platform
             .put("marc", EXEMPLE, limit("24", "95Gi", "2Ti"))
             .await;
@@ -151,7 +164,7 @@ async fn an_organization_keeps_at_least_what_its_teams_received() {
         );
         assert_eq!(
             body["message"],
-            "The teams of the organization already received 96Gi of memory."
+            "The projects of the organization already received 96Gi of memory."
         );
         assert_eq!(body["details"]["used"], resources("24", "96Gi", "1524Gi"));
         let (_, quota) = platform.get("marc", EXEMPLE).await;
@@ -162,7 +175,7 @@ async fn an_organization_keeps_at_least_what_its_teams_received() {
 
 #[tokio::test]
 async fn an_organization_over_the_platform_can_keep_its_limit() {
-    with_platform(async |platform| {
+    with_projects(async |platform| {
         machine(&platform, "8", "16Gi", "100Gi");
         for cpu in ["32", "30"] {
             let (status, _) = platform
@@ -182,7 +195,7 @@ async fn an_organization_over_the_platform_can_keep_its_limit() {
 async fn an_owner_of_the_organization_shares_what_it_has_left() {
     with_an_owner(async |platform| {
         let (status, body) = platform
-            .put("olivia", WEB, limit("26", "32Gi", "500Gi"))
+            .put("olivia", BOUTIQUE, limit("26", "32Gi", "500Gi"))
             .await;
         assert_eq!(
             (status, &body["code"]),
@@ -199,7 +212,7 @@ async fn an_owner_of_the_organization_shares_what_it_has_left() {
         );
 
         let (status, quota) = platform
-            .put("olivia", WEB, limit("24", "64Gi", "1Ti"))
+            .put("olivia", BOUTIQUE, limit("24", "64Gi", "1Ti"))
             .await;
         assert_eq!(
             (status, &quota["limit"]),
@@ -212,15 +225,19 @@ async fn an_owner_of_the_organization_shares_what_it_has_left() {
 }
 
 #[tokio::test]
-async fn a_member_of_the_organization_changes_no_team_quota() {
-    with_platform(async |platform| {
+async fn a_member_of_the_organization_changes_no_project_quota() {
+    with_projects(async |platform| {
         for (who, expected) in [
             ("karim", StatusCode::FORBIDDEN),
             ("samira", StatusCode::FORBIDDEN),
             ("tom", StatusCode::NOT_FOUND),
         ] {
             let change = limit("1", "1Gi", "1Gi");
-            assert_eq!(platform.put(who, WEB, change).await.0, expected, "{who}");
+            assert_eq!(
+                platform.put(who, BOUTIQUE, change).await.0,
+                expected,
+                "{who}"
+            );
             let change = json!({"mode": "free"});
             assert_eq!(platform.put(who, RULE, change).await.0, expected, "{who}");
         }
@@ -238,9 +255,9 @@ async fn a_member_of_the_organization_changes_no_team_quota() {
 }
 
 #[tokio::test]
-async fn an_owner_of_the_organization_reads_its_teams() {
+async fn an_owner_of_the_organization_reads_the_quota_of_its_projects() {
     with_an_owner(async |platform| {
-        for path in [WEB, "/teams/produit-web/rules"] {
+        for path in [BOUTIQUE, "/projects/boutique/rules"] {
             assert_eq!(platform.get("olivia", path).await.0, StatusCode::OK);
         }
     })
@@ -260,7 +277,7 @@ async fn only_the_infra_team_lists_every_organization() {
                 "organization": {"id": "autre", "name": "Atelier"},
                 "limit": resources("4", "16Gi", "100Gi"),
                 "given": resources("0", "0", "0"),
-                "teams": [],
+                "projects": [],
             })
         );
         assert_eq!(every["items"][1]["organization"]["id"], "exemple");
@@ -312,7 +329,7 @@ async fn a_change_of_an_organization_quota_is_audited() {
 
 #[tokio::test]
 async fn an_organization_quota_is_hidden_from_other_organizations() {
-    with_platform(async |platform| {
+    with_projects(async |platform| {
         another_organization(&platform).await;
         for (who, path) in [
             ("otto", EXEMPLE),
@@ -329,7 +346,7 @@ async fn an_organization_quota_is_hidden_from_other_organizations() {
 
 #[tokio::test]
 async fn the_migration_gives_an_organization_what_its_teams_received() {
-    with_platform(async |platform| {
+    with_projects(async |platform| {
         let migrator = sqlx::migrate!("../../migrations");
         migrator.undo(&platform.pool, 20261226000003).await.unwrap();
         let sql = "INSERT INTO directory.organizations (id, name) VALUES ('vide', 'Vide')";

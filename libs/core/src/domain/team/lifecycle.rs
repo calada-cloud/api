@@ -11,7 +11,7 @@ use crate::domain::{
     identifier::{DisplayName, Identified, Identifier},
     organization::{may_create_teams, ports::OrganizationRepository},
     person::{Caller, Person, PersonId, ports::PersonRepository},
-    project::{ports::ProjectRepository, service::claim_project},
+    project::{Project, ports::ProjectRepository, service::claim_project},
     quota::{check_growth, ports::QuotaRepository},
     resources::Resources,
     service::ports::Databases,
@@ -221,20 +221,30 @@ where
 
     async fn remove(&mut self, team: &Team) -> Result<(), CoreError> {
         self.quotas.lock_organization(&team.organization.id).await?;
-        self.quotas.lock(&team.id).await?;
+        // No project can be reserved any more: once none is pending, the list is complete.
+        if self.creations.is_creating_in(&team.id).await? {
+            return Err(not_empty());
+        }
+        let projects = self.projects.of_team(&team.id).await?;
+        for project in &projects {
+            self.quotas.lock(&project.id).await?;
+        }
         self.teams.lock(&team.id).await?;
-        self.check_empty(&team.id).await?;
+        self.check_empty(&team.id, &projects).await?;
+        self.quotas.delete_of_team(&team.id).await?;
         self.projects.delete_of_team(&team.id).await?;
-        self.quotas.delete_team(&team.id).await?;
         self.teams.delete(&team.id).await
     }
 
-    async fn check_empty(&mut self, team: &Identifier) -> Result<(), CoreError> {
+    async fn check_empty(
+        &mut self,
+        team: &Identifier,
+        projects: &[Project],
+    ) -> Result<(), CoreError> {
         if self.creations.is_creating_in(team).await? {
             return Err(not_empty());
         }
-        let projects = self.projects.of_team(team).await?;
-        let inventory = self.databases.inventory(&projects).await?;
+        let inventory = self.databases.inventory(projects).await?;
         match inventory.databases.is_empty() && inventory.deleted.is_empty() {
             true => Ok(()),
             false => Err(not_empty()),

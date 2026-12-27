@@ -10,7 +10,7 @@ use crate::domain::{
     identifier::Identifier,
     person::Caller,
     project::{Project, ports::ProjectRepository},
-    quota::{ports::QuotaRepository, usage::TeamUsage},
+    quota::{ports::QuotaRepository, usage::Usage},
     resources::Resources,
     team::may_change_services,
 };
@@ -80,27 +80,25 @@ where
         command: &CreateDatabase,
         creation: &PendingCreation,
     ) -> Result<(), CoreError> {
-        let team = &project.team;
-        let limits = self.quotas.lock(&team.id).await?;
-        let usage = TeamUsage::read(
-            &team.id,
-            &mut self.creations,
-            &mut self.projects,
-            self.databases,
-        )
-        .await?;
+        let limits = self.quotas.lock(&project.id).await?;
+        let usage = Usage::read(project, &mut self.creations, self.databases).await?;
         if let Some(source) = &command.restore_from {
-            may_be_copied(&usage, &project.id, source, &command.version)?;
+            may_be_copied(&usage, source, &command.version)?;
         }
         let name = &command.name;
-        if usage.find(&project.id, name).is_some() || usage.is_pending(&project.id, name) {
+        if usage.find(name).is_some() || usage.is_pending(name) {
             return Err(name_taken(name));
         }
-        if usage.find_deleted(&project.id, name).is_some() {
+        if usage.find_deleted(name).is_some() {
             let message = format!("A deleted service still uses the name {name}.");
             return Err(CoreError::NameTaken(TakenBy::DeletedService, message));
         }
-        limits.check(team, usage.total(), Resources::default(), command.total())?;
+        limits.check(
+            project,
+            usage.total(),
+            Resources::default(),
+            command.total(),
+        )?;
         if !self.creations.insert(creation).await? {
             return Err(name_taken(&command.name));
         }
@@ -108,14 +106,9 @@ where
     }
 }
 
-fn may_be_copied(
-    usage: &TeamUsage,
-    project: &Identifier,
-    restore: &RestoreFrom,
-    version: &str,
-) -> Result<(), CoreError> {
+fn may_be_copied(usage: &Usage, restore: &RestoreFrom, version: &str) -> Result<(), CoreError> {
     let name = &restore.name;
-    let source = usage.find(project, name).ok_or(CoreError::NotFound)?;
+    let source = usage.find(name).ok_or(CoreError::NotFound)?;
     if source.version != version {
         let problem = format!(
             "A copy has the version of its source: use \"{}\".",

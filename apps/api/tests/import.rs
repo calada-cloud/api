@@ -16,6 +16,20 @@ async fn organization_limit(platform: &Platform, organization: &str) -> (i64, i6
     query.fetch_one(&platform.pool).await.unwrap()
 }
 
+fn boutique(cpu: &str) -> Value {
+    json!({
+        "id": "boutique",
+        "quota": {"cpu": cpu, "memory": "32Gi", "storage": "500Gi"},
+        "maximum": {"database": {"memory": "8Gi"}},
+    })
+}
+
+fn directory(organizations: Value) -> Directory {
+    let file = json!({ "organizations": organizations });
+    let file: DirectoryFile = serde_json::from_value(file).unwrap();
+    Directory::try_from(file).unwrap()
+}
+
 fn without_an_organization_quota() -> Value {
     let mut organizations = teams();
     organizations[0].as_object_mut().unwrap().remove("quota");
@@ -25,8 +39,7 @@ fn without_an_organization_quota() -> Value {
 #[tokio::test]
 async fn an_import_adds_and_updates_but_never_removes() {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_projects().await;
 
         let mut teams = teams();
         let web = &mut teams[0]["teams"][0];
@@ -35,8 +48,9 @@ async fn an_import_adds_and_updates_but_never_removes() {
             {"id": "lea", "name": "Léa Martin", "role": "owner"},
             {"id": "tom", "name": "Tom Nguyen", "role": "viewer"},
         ]);
-        web["quota"]["cpu"] = json!("20");
-        web.as_object_mut().unwrap().remove("maximum");
+        let mut project = boutique("20");
+        project.as_object_mut().unwrap().remove("maximum");
+        web["projects"] = json!([project]);
         teams[0]["teams"].as_array_mut().unwrap().pop();
         import(&platform.pool, teams).await;
 
@@ -52,8 +66,12 @@ async fn an_import_adds_and_updates_but_never_removes() {
         }
         for (sql, expected) in [
             (
-                "SELECT cpu_millicores::text FROM quotas.limits WHERE team_id = 'produit-web'",
+                "SELECT cpu_millicores::text FROM quotas.limits WHERE project_id = 'boutique'",
                 "20000",
+            ),
+            (
+                "SELECT cpu_millicores::text FROM quotas.limits WHERE project_id = 'statistiques'",
+                "8000",
             ),
             (
                 "SELECT person_id FROM directory.members WHERE team_id = 'donnees'",
@@ -74,16 +92,20 @@ async fn an_import_adds_and_updates_but_never_removes() {
 #[tokio::test]
 async fn the_same_file_twice_changes_nothing() {
     with_platform(async |platform| {
+        platform.open_projects().await;
+        let mut organizations = teams();
+        organizations[0]["teams"][0]["projects"] = json!([boutique("16")]);
+        import(&platform.pool, organizations.clone()).await;
         let rows = "SELECT jsonb_build_object(
             'people', (SELECT jsonb_agg(p ORDER BY id) FROM directory.people p),
             'teams', (SELECT jsonb_agg(t ORDER BY id) FROM directory.teams t),
             'organization_members', (SELECT jsonb_agg(o ORDER BY person_id) FROM directory.organization_members o),
             'members', (SELECT jsonb_agg(m ORDER BY person_id) FROM directory.members m),
-            'limits', (SELECT jsonb_agg(l ORDER BY team_id) FROM quotas.limits l),
+            'limits', (SELECT jsonb_agg(l ORDER BY project_id) FROM quotas.limits l),
             'organization_limits', (SELECT jsonb_agg(q ORDER BY organization_id) FROM quotas.organization_limits q),
-            'rules', (SELECT jsonb_agg(r ORDER BY team_id) FROM quotas.rules r))::text";
+            'rules', (SELECT jsonb_agg(r ORDER BY project_id) FROM quotas.rules r))::text";
         let before = platform.text(rows).await;
-        import(&platform.pool, teams()).await;
+        import(&platform.pool, organizations).await;
         assert_eq!(platform.text(rows).await, before);
     })
     .await;
@@ -101,30 +123,19 @@ async fn an_organization_has_the_quota_of_the_file() {
 }
 
 #[tokio::test]
-async fn without_a_quota_an_organization_has_what_its_teams_received() {
+async fn without_a_quota_an_organization_has_what_its_projects_received() {
     with_platform(async |platform| {
-        let team = |id: &str, cpu: &str| {
-            json!({
-                "id": id, "name": id,
-                "members": [{"id": "ines", "name": "Inès Morel", "role": "owner"}],
-                "quota": {"cpu": cpu, "memory": "1Gi", "storage": "2Gi"},
-            })
-        };
-        let organizations =
-            |teams: Value| json!([{"id": "autre", "name": "Autre", "teams": teams}]);
-        import(&platform.pool, organizations(json!([]))).await;
+        import(
+            &platform.pool,
+            json!([{"id": "autre", "name": "Autre", "teams": []}]),
+        )
+        .await;
         assert_eq!(organization_limit(&platform, "autre").await, (0, 0, 0));
 
-        let both = json!([team("atelier", "1"), team("forge", "2")]);
-        import(&platform.pool, organizations(both)).await;
-        assert_eq!(
-            organization_limit(&platform, "autre").await,
-            (3000, 2048, 4096)
-        );
-
-        let mut lower = without_an_organization_quota();
-        lower[0]["teams"][0]["quota"]["cpu"] = json!("40");
-        import(&platform.pool, lower).await;
+        platform.open_projects().await;
+        let mut higher = without_an_organization_quota();
+        higher[0]["teams"][0]["projects"] = json!([boutique("40")]);
+        import(&platform.pool, higher).await;
         assert_eq!(
             organization_limit(&platform, "exemple").await,
             (48000, 131072, 2097152)
@@ -133,15 +144,37 @@ async fn without_a_quota_an_organization_has_what_its_teams_received() {
     .await;
 }
 
+#[tokio::test]
+async fn a_project_that_the_team_does_not_have_refuses_the_whole_file() {
+    with_platform(async |platform| {
+        platform.open_projects().await;
+        for project in ["atelier", "statistiques"] {
+            let mut organizations = teams();
+            organizations[0]["name"] = json!("Autre nom");
+            let mut unknown = boutique("16");
+            unknown["id"] = json!(project);
+            organizations[0]["teams"][0]["projects"] = json!([unknown]);
+            let usecase = ImportUseCase::new(platform.pool.clone());
+            let refusal = usecase.import(&directory(organizations)).await.unwrap_err();
+            let expected = format!("The team produit-web has no project {project}.");
+            assert!(refusal.to_string().contains(&expected), "{refusal}");
+            let name = "SELECT name FROM directory.organizations WHERE id = 'exemple'";
+            assert_eq!(platform.text(name).await, "Exemple");
+        }
+    })
+    .await;
+}
+
 #[test]
-fn a_quota_under_what_the_teams_receive_refuses_the_file() {
+fn a_quota_under_what_the_projects_receive_refuses_the_file() {
     let mut organizations = teams();
-    organizations[0]["quota"]["memory"] = json!("95Gi");
+    organizations[0]["quota"]["memory"] = json!("31Gi");
+    organizations[0]["teams"][0]["projects"] = json!([boutique("16")]);
     let file = json!({ "organizations": organizations });
     let file: DirectoryFile = serde_json::from_value(file).unwrap();
     assert_eq!(
         Directory::try_from(file).unwrap_err().to_string(),
-        "organization \"exemple\": its teams receive 96Gi of memory, more than its quota"
+        "organization \"exemple\": its projects receive 32Gi of memory, more than its quota"
     );
 }
 
@@ -166,8 +199,9 @@ async fn an_import_without_a_quota_keeps_a_limit_raised_through_the_api() {
 }
 
 #[tokio::test]
-async fn a_quota_under_what_the_teams_already_received_changes_nothing() {
+async fn a_quota_under_what_the_projects_already_received_changes_nothing() {
     with_platform(async |platform| {
+        platform.open_projects().await;
         let mut organizations = teams();
         organizations[0]["quota"] = json!({"cpu": "20", "memory": "40Gi", "storage": "600Gi"});
         organizations[0]["teams"]
@@ -175,12 +209,8 @@ async fn a_quota_under_what_the_teams_already_received_changes_nothing() {
             .unwrap()
             .truncate(1);
         organizations[0]["teams"][0]["name"] = json!("Web");
-        let file = json!({ "organizations": organizations });
-        let file: DirectoryFile = serde_json::from_value(file).unwrap();
-        let directory = Directory::try_from(file).unwrap();
-
         let usecase = ImportUseCase::new(platform.pool.clone());
-        let refusal = usecase.import(&directory).await.unwrap_err();
+        let refusal = usecase.import(&directory(organizations)).await.unwrap_err();
         assert!(refusal.to_string().contains("exemple"), "{refusal}");
         assert_eq!(
             organization_limit(&platform, "exemple").await,
@@ -195,6 +225,14 @@ async fn a_quota_under_what_the_teams_already_received_changes_nothing() {
 #[test]
 fn the_example_file_is_valid() {
     let file = include_str!("../../../examples/teams.yaml");
-    let file = serde_yaml_ng::from_str::<DirectoryFile>(file);
-    Directory::try_from(file.unwrap()).unwrap();
+    let (before, commented) = file.split_once("        # projects:\n").unwrap();
+    let with_projects = format!(
+        "{before}        projects:\n{}",
+        commented.replace("        #   ", "          ")
+    );
+    for (file, projects) in [(file, 0), (&with_projects, 1)] {
+        let file = serde_yaml_ng::from_str::<DirectoryFile>(file).unwrap();
+        let directory = Directory::try_from(file).unwrap();
+        assert_eq!(directory.teams[0].projects.len(), projects);
+    }
 }

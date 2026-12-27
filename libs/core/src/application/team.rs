@@ -47,7 +47,7 @@ impl CaladaUseCase {
             creations: creation_repository,
             identifiers: directory_repository,
             audit: audit_repository,
-            quota: self.team_quota,
+            quota: self.project_quota,
         }
         .reserve(caller, command)
         .await

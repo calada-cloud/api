@@ -54,7 +54,7 @@ impl CaladaUseCase {
 
     async fn settle_abandoned(&self, creation: &PendingCreation) -> Result<(), CoreError> {
         let outcome = match &creation.subject {
-            Subject::Project | Subject::Team(_) => {
+            Subject::Project(_) | Subject::Team(_) => {
                 let platform = &self.platform;
                 ProjectSpaces::outcome(platform, &creation.project.id, creation.id).await?
             }
@@ -73,7 +73,7 @@ impl CaladaUseCase {
         self.settle(creation, outcome).await.map(|_| ())
     }
 
-    #[transactional(team, creation, directory, audit)]
+    #[transactional(team, quota, creation, directory, audit)]
     async fn reserve_project(
         &self,
         caller: &Caller,
@@ -81,9 +81,11 @@ impl CaladaUseCase {
     ) -> Result<Decision<ReservedProject>, CoreError> {
         ProjectService {
             teams: team_repository,
+            quotas: quota_repository,
             creations: creation_repository,
             identifiers: directory_repository,
             audit: audit_repository,
+            quota: self.project_quota,
         }
         .reserve(caller, command)
         .await

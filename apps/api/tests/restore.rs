@@ -31,6 +31,7 @@ async fn add_project(platform: &Platform, name: &str) {
     let project = json!({"team": "produit-web", "name": name});
     let (status, _) = platform.post("karim", "/projects", project).await;
     assert_eq!(status, StatusCode::CREATED);
+    platform.enlarge(&name.to_lowercase()).await;
 }
 
 fn add_source(platform: &Platform, project: &str, backed_up: &str) {

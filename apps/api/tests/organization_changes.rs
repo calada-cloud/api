@@ -71,7 +71,7 @@ async fn the_infra_team_creates_an_organization_with_a_quota_of_zero() {
         let zero = json!({"cpu": "0", "memory": "0", "storage": "0"});
         assert_eq!(quota["limit"], zero);
         assert_eq!(quota["given"], zero);
-        assert_eq!(quota["teams"], json!([]));
+        assert_eq!(quota["projects"], json!([]));
 
         let changes = name_change(Value::Null, "Exemple Labo");
         let expected = entry(

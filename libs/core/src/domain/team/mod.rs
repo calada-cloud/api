@@ -183,6 +183,14 @@ pub fn may_see_team(
     }
 }
 
+pub fn may_see_quotas(
+    caller: &Caller,
+    role: Option<Role>,
+    organization_role: Option<OrganizationRole>,
+) -> Access {
+    may_see_team(caller, role, organization_role)
+}
+
 pub fn may_list_people(caller: &Caller, owns_a_team_or_an_organization: bool) -> Access {
     match caller.infra || owns_a_team_or_an_organization {
         true => Access::Granted,

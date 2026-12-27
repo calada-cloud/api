@@ -328,3 +328,67 @@ async fn an_audit_entry_is_erased_after_one_year_and_not_before() {
     })
     .await;
 }
+
+async fn give_the_organization(platform: &Platform, cpu_millicores: i64) {
+    let sql = "UPDATE quotas.organization_limits SET cpu_millicores = $1";
+    let query = sqlx::query(sql).bind(cpu_millicores);
+    query.execute(&platform.pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_project_starts_with_a_quota_that_its_organization_still_has() {
+    with_platform(async |platform| {
+        give_the_organization(&platform, 3000).await;
+        create(&platform, "karim", "Boutique").await;
+        let (status, quota) = platform.get("paul", "/projects/boutique/quota").await;
+        assert_eq!(status, StatusCode::OK);
+        let start = json!({"cpu": "2", "memory": "4Gi", "storage": "20Gi"});
+        assert_eq!(quota["limit"], start);
+        let (_, organization) = platform.get("marc", "/organizations/exemple/quota").await;
+        assert_eq!(organization["given"], start);
+
+        let (status, body) = create(&platform, "karim", "Atelier").await;
+        assert_eq!(
+            (status, &body["code"]),
+            (StatusCode::CONFLICT, &json!("capacity_exceeded"))
+        );
+        assert_eq!(body["message"], "The organization Exemple lacks 1 of cpu.");
+        assert_eq!(platform.cluster.labels("atelier"), None);
+        let last = platform.audit().await.pop().unwrap();
+        assert_eq!(last["error"]["code"], "capacity_exceeded");
+        assert_eq!(platform.pending().await, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn projects_created_at_once_never_receive_more_than_the_organization_has() {
+    with_platform(async |platform| {
+        give_the_organization(&platform, 7000).await;
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let requests = names.map(|name| create(&platform, "karim", name));
+        let answers = futures::future::join_all(requests).await;
+        let count = |code| answers.iter().filter(|(status, _)| *status == code).count();
+        assert_eq!(count(StatusCode::CREATED), 3);
+        assert_eq!(count(StatusCode::CONFLICT), 3);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_interrupted_project_creation_holds_its_quota_and_receives_it_later() {
+    with_platform(async |platform| {
+        give_the_organization(&platform, 3000).await;
+        platform.cluster.fail(Failure::LostAnswers);
+        create(&platform, "karim", "Boutique").await;
+        platform.cluster.fail(None);
+        let (_, body) = create(&platform, "karim", "Atelier").await;
+        assert_eq!(body["code"], "capacity_exceeded");
+
+        platform.two_minutes_pass().await;
+        platform.usecase.settle_abandoned_creations().await.unwrap();
+        let (_, quota) = platform.get("paul", "/projects/boutique/quota").await;
+        assert_eq!(quota["limit"]["cpu"], "2");
+    })
+    .await;
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT mode, maximum_resource, maximum_amount FROM quotas.rules\n            WHERE team_id = $1 AND service_kind = 'database'\n            ",
+  "query": "\n            SELECT mode, maximum_resource, maximum_amount FROM quotas.rules\n            WHERE project_id = $1 AND service_kind = 'database'\n            ",
   "describe": {
     "columns": [
       {
@@ -30,5 +30,5 @@
       false
     ]
   },
-  "hash": "a4d14a6c4de9bc2714d22fac1c17e063795d729300d5f9850d189970b72afa55"
+  "hash": "da1e4bad98563325cd240695b27b5550e82684e20268dc1108bb0a3b9c1b98c7"
 }

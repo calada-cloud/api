@@ -79,23 +79,23 @@ pub struct KubernetesArgs {
 }
 
 #[derive(Debug, Clone, Args)]
-pub struct NewTeamArgs {
-    /// The CPU quota that a team starts with
-    #[arg(long = "new-team-cpu", env = "NEW_TEAM_CPU", default_value = "2")]
+pub struct NewProjectArgs {
+    /// The CPU quota that a project starts with
+    #[arg(long = "new-project-cpu", env = "NEW_PROJECT_CPU", default_value = "2")]
     pub cpu: String,
 
-    /// The memory quota that a team starts with
+    /// The memory quota that a project starts with
     #[arg(
-        long = "new-team-memory",
-        env = "NEW_TEAM_MEMORY",
+        long = "new-project-memory",
+        env = "NEW_PROJECT_MEMORY",
         default_value = "4Gi"
     )]
     pub memory: String,
 
-    /// The storage quota that a team starts with
+    /// The storage quota that a project starts with
     #[arg(
-        long = "new-team-storage",
-        env = "NEW_TEAM_STORAGE",
+        long = "new-project-storage",
+        env = "NEW_PROJECT_STORAGE",
         default_value = "20Gi"
     )]
     pub storage: String,

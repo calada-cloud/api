@@ -24,7 +24,8 @@ pub struct PendingCreation {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Subject {
-    Project,
+    /// With the quota it starts with
+    Project(Resources),
     /// With its first project
     Team(Founding),
     Database(PendingDatabase),
@@ -47,7 +48,7 @@ pub struct PendingDatabase {
 impl PendingCreation {
     pub fn action(&self) -> AuditAction {
         match &self.subject {
-            Subject::Project => AuditAction::ProjectCreate,
+            Subject::Project(_) => AuditAction::ProjectCreate,
             Subject::Team(_) => AuditAction::TeamCreate,
             Subject::Database(database) if database.restored => AuditAction::ServiceRestore,
             Subject::Database(_) => AuditAction::ServiceCreate,
@@ -56,7 +57,7 @@ impl PendingCreation {
 
     pub fn audit_entry(&self, outcome: AuditOutcome) -> AuditEntry<'_> {
         let (team, project, database) = match &self.subject {
-            Subject::Project => (Some(&self.team), Some(&self.project), None),
+            Subject::Project(_) => (Some(&self.team), Some(&self.project), None),
             Subject::Team(_) => {
                 let created = outcome == AuditOutcome::Allowed;
                 (created.then_some(&self.team), None, None)

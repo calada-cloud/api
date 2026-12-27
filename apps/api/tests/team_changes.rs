@@ -132,13 +132,13 @@ async fn an_owner_of_an_organization_creates_a_team_with_its_project_and_its_own
         let labels = platform.cluster.labels("prototype").unwrap();
         assert_eq!(labels, json!({"calada.cloud/project": uid}));
 
-        let (_, quota) = platform.get("julie", &format!("{RESEARCH}/quota")).await;
+        let (_, quota) = platform.get("julie", "/projects/prototype/quota").await;
         assert_eq!(quota["limit"], resources("2", "4Gi", "20Gi"));
-        assert_eq!(given(&platform).await, resources("26", "100Gi", "1544Gi"));
-        let (status, rules) = platform.get("julie", &format!("{RESEARCH}/rules")).await;
+        assert_eq!(given(&platform).await, resources("2", "4Gi", "20Gi"));
+        let (status, rules) = platform.get("julie", "/projects/prototype/rules").await;
         assert_eq!(status, StatusCode::OK);
-        let (_, untouched) = platform.get("samira", "/teams/donnees/rules").await;
-        assert_eq!(rules, untouched);
+        let default = json!({"kind": "database", "mode": "free", "maximum": {"memory": "16Gi"}});
+        assert_eq!(rules, json!({ "items": [default] }));
 
         let (_, organization) = platform.get("julie", EXEMPLE).await;
         assert_eq!(organization["role"], "member");
@@ -239,9 +239,12 @@ async fn an_interrupted_team_creation_holds_its_quota_and_is_settled_later() {
         let project = json!({"team": "produit-web", "name": "Prototype"});
         let (status, _) = platform.post("karim", "/projects", project).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let limit = json!({"limit": resources("23", "32Gi", "500Gi")});
-        let path = format!("{WEB}/quota");
-        let (status, body) = platform.put("olivia", &path, limit).await;
+        let project = json!({"team": "produit-web", "name": "Boutique"});
+        let (status, _) = platform.post("karim", "/projects", project).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let limit = json!({"limit": resources("31", "4Gi", "20Gi")});
+        let path = "/projects/boutique/quota";
+        let (status, body) = platform.put("olivia", path, limit).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["code"], "capacity_exceeded");
 
@@ -294,6 +297,7 @@ async fn an_organization_with_nothing_left_gets_no_team() {
 #[tokio::test]
 async fn teams_created_at_once_never_receive_more_than_the_organization_has() {
     with_an_owner(async |platform| {
+        platform.open_projects().await;
         let requests = ["a", "b", "c", "d", "e", "f"]
             .map(|name| create(&platform, "olivia", team(name, &format!("p-{name}"), "lea")));
         let answers = futures::future::join_all(requests).await;
@@ -413,16 +417,16 @@ async fn a_team_with_a_pending_creation_or_a_silent_platform_is_not_deleted() {
 }
 
 #[tokio::test]
-async fn an_empty_team_leaves_its_quota_and_its_audit_entries_behind() {
+async fn an_empty_team_leaves_the_quota_of_its_projects_and_its_audit_entries_behind() {
     with_boutique(async |platform| {
-        assert_eq!(given(&platform).await, resources("24", "96Gi", "1524Gi"));
+        assert_eq!(given(&platform).await, resources("2", "4Gi", "20Gi"));
         assert_eq!(
             platform.delete("olivia", WEB).await,
             (StatusCode::NO_CONTENT, Value::Null)
         );
         assert_eq!(platform.get("marc", WEB).await.0, StatusCode::NOT_FOUND);
         assert_eq!(platform.delete("marc", WEB).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(given(&platform).await, resources("8", "64Gi", "1Ti"));
+        assert_eq!(given(&platform).await, resources("0", "0", "0"));
 
         let (_, projects) = platform.get("marc", "/projects").await;
         assert_eq!(projects["items"], json!([]));

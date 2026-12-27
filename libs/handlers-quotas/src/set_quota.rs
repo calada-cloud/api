@@ -55,10 +55,10 @@ impl TryFrom<LimitRequest> for Resources {
 
 #[utoipa::path(
     put,
-    path = "/api/v1/teams/{team}/quota",
+    path = "/api/v1/projects/{project}/quota",
     operation_id = "setQuota",
     tag = crate::TAG,
-    params(("team" = String, Path)),
+    params(("project" = String, Path)),
     security(("bearer" = [])),
     request_body = SetQuotaRequest,
     responses(
@@ -66,19 +66,19 @@ impl TryFrom<LimitRequest> for Resources {
         (status = 400, description = "A field is missing, unknown or malformed", body = ApiErrorResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only the owners of the organization and the infra team change quotas", body = ApiErrorResponse),
-        (status = 404, description = "The team does not exist, or the caller is not in its organization", body = ApiErrorResponse),
-        (status = 409, description = "The team uses more, or the organization has not enough left", body = ApiErrorResponse),
+        (status = 404, description = "The project does not exist, or the caller is not in its organization", body = ApiErrorResponse),
+        (status = 409, description = "The project uses more, or the organization has not enough left", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]
 pub async fn handler(
-    QuotaPath { team }: QuotaPath,
+    QuotaPath { project }: QuotaPath,
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Body(request): Body<SetQuotaRequest>,
 ) -> Result<Json<QuotaResponse>, ApiError> {
-    let team = identifier(team)?;
+    let project = identifier(project)?;
     let limit = Resources::try_from(request.limit)?;
-    let change = async move { state.usecase.set_quota(&caller, &team, limit).await };
+    let change = async move { state.usecase.set_quota(&caller, &project, limit).await };
     Ok(Json(to_the_end(change).await?.into()))
 }

@@ -55,10 +55,10 @@ tags:
     description: Who works together, and with which role.
   - name: quotas
     description: |
-      What a team can use in all, for all its projects. The infra team gives a quota to each organization,
-      and its owners share it between its teams.
+      What the services of a project can use in all. The infra team gives a quota to each organization, and
+      its owners share it between its projects.
   - name: rules
-    description: What the members of a team can create alone.
+    description: What the members of a project can create alone.
   - name: platform
     description: What Calada runs on.
   - name: audit log
@@ -533,7 +533,7 @@ paths:
       operationId: listDeletedServices
       tags: [deleted services]
       summary: List the deleted services whose data still exists
-      description: For members. They count against the quota of the team, like the others.
+      description: For members. They count against the quota of the project, like the others.
       responses:
         '200':
           description: The deleted services, the last deleted first.
@@ -1117,11 +1117,11 @@ paths:
     get:
       operationId: listQuotas
       tags: [quotas]
-      summary: List the quota of every team
+      summary: List the quota of every project
       description: For the infra team.
       responses:
         '200':
-          description: The quotas, sorted by team name.
+          description: The quotas, sorted by project name.
           content:
             application/json:
               schema:
@@ -1134,7 +1134,7 @@ paths:
                       $ref: '#/components/schemas/Quota'
               example:
                 items:
-                  - team: {id: recherche, name: Recherche}
+                  - project: {id: prototype, name: Prototype}
                     limit: {cpu: '8', memory: 16Gi, storage: 200Gi}
                     used: {cpu: '0', memory: '0', storage: '0'}
                     consumers: []
@@ -1169,7 +1169,7 @@ paths:
                   - organization: {id: exemple-labo, name: Exemple Labo}
                     limit: {cpu: '0', memory: '0', storage: '0'}
                     given: {cpu: '0', memory: '0', storage: '0'}
-                    teams: []
+                    projects: []
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -1183,8 +1183,8 @@ paths:
     get:
       operationId: getOrganizationQuota
       tags: [quotas]
-      summary: Get what an organization can use, and what its teams received
-      description: For members.
+      summary: Get what an organization can use, and what its projects received
+      description: For members. Those who are not owners only get the projects they have a role on.
       responses:
         '200':
           $ref: '#/components/responses/OrganizationQuota'
@@ -1199,8 +1199,8 @@ paths:
       tags: [quotas]
       summary: Change what an organization can use
       description: |
-        For the infra team. A limit cannot go below what the teams of the organization received, nor above what
-        the platform has left. Keeping the current limit of a resource is never refused.
+        For the infra team. A limit cannot go below what the projects of the organization received, nor above
+        what the platform has left. Keeping the current limit of a resource is never refused.
       requestBody:
         required: true
         content:
@@ -1228,10 +1228,10 @@ paths:
                 $ref: '#/components/schemas/Error'
               examples:
                 limitBelowUsage:
-                  summary: 64Gi asked for, 96Gi already given to the teams
+                  summary: 64Gi asked for, 96Gi already given to the projects
                   value:
                     code: limit_below_usage
-                    message: The teams of the organization already received 96Gi of memory.
+                    message: The projects of the organization already received 96Gi of memory.
                     status: 409
                     details:
                       used: {cpu: '48', memory: 96Gi, storage: 1500Gi}
@@ -1249,14 +1249,14 @@ paths:
         default:
           $ref: '#/components/responses/Failure'
 
-  /teams/{team}/quota:
+  /projects/{project}/quota:
     parameters:
-      - $ref: '#/components/parameters/Team'
+      - $ref: '#/components/parameters/Project'
     get:
       operationId: getQuota
       tags: [quotas]
-      summary: Get what a team can use, what it uses, and where
-      description: For members, and for the owners of the organization.
+      summary: Get what a project can use, what it uses, and where
+      description: For members.
       responses:
         '200':
           $ref: '#/components/responses/Quota'
@@ -1269,9 +1269,9 @@ paths:
     put:
       operationId: setQuota
       tags: [quotas]
-      summary: Change what a team can use
+      summary: Change what a project can use
       description: |
-        For the owners of the organization. A limit cannot go below what the team uses, nor above what the
+        For the owners of the organization. A limit cannot go below what the project uses, nor above what the
         organization has left. Keeping the current limit of a resource is never refused.
       requestBody:
         required: true
@@ -1303,7 +1303,7 @@ paths:
                   summary: 16Gi asked for, 20Gi already used
                   value:
                     code: limit_below_usage
-                    message: The team already uses 20Gi of memory.
+                    message: The project already uses 20Gi of memory.
                     status: 409
                     details:
                       used: {cpu: '10', memory: 20Gi, storage: 180Gi}
@@ -1321,16 +1321,14 @@ paths:
         default:
           $ref: '#/components/responses/Failure'
 
-  /teams/{team}/rules:
+  /projects/{project}/rules:
     parameters:
-      - $ref: '#/components/parameters/Team'
+      - $ref: '#/components/parameters/Project'
     get:
       operationId: listRules
       tags: [rules]
-      summary: List what the members can create alone
-      description: |
-        For members, and for the owners of the organization. There is one rule for each kind of service that can
-        be created.
+      summary: List what can be created alone in a project
+      description: For members. There is one rule for each kind of service that can be created.
       responses:
         '200':
           description: The rules.
@@ -1354,9 +1352,9 @@ paths:
         default:
           $ref: '#/components/responses/Failure'
 
-  /teams/{team}/rules/{kind}:
+  /projects/{project}/rules/{kind}:
     parameters:
-      - $ref: '#/components/parameters/Team'
+      - $ref: '#/components/parameters/Project'
       - name: kind
         in: path
         required: true
@@ -1383,7 +1381,7 @@ paths:
                   mode: limited
                   maximum: {memory: 32Gi}
               free:
-                summary: Only the quota limits the team
+                summary: Only the quota limits the project
                 value:
                   mode: free
       responses:
@@ -2000,38 +1998,35 @@ components:
             organization: {id: exemple, name: Exemple}
             limit: {cpu: '88', memory: 192Gi, storage: 9000Gi}
             given: {cpu: '64', memory: 128Gi, storage: 6500Gi}
-            teams:
-              - team: {id: donnees, name: Données}
-                limit: {cpu: '48', memory: 96Gi, storage: 6000Gi}
-                used: {cpu: '20', memory: 48Gi, storage: 2100Gi}
-                services: 4
-              - team: {id: produit-web, name: Produit web}
+            projects:
+              - project: {id: boutique, name: Boutique}
                 limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
                 used: {cpu: '5', memory: 10Gi, storage: 110Gi}
                 services: 2
+              - project: {id: statistiques, name: Statistiques}
+                limit: {cpu: '48', memory: 96Gi, storage: 6000Gi}
+                used: {cpu: '20', memory: 48Gi, storage: 2100Gi}
+                services: 4
     Quota:
-      description: The quota of the team.
+      description: The quota of the project.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Quota'
           example:
-            team: {id: produit-web, name: Produit web}
+            project: {id: boutique, name: Boutique}
             limit: {cpu: '16', memory: 32Gi, storage: 500Gi}
             used: {cpu: '5', memory: 10Gi, storage: 110Gi}
             consumers:
-              - project: boutique
-                kind: database
+              - kind: database
                 name: boutique-db
                 deleted: false
                 resources: {cpu: '2', memory: 4Gi, storage: 50Gi}
-              - project: boutique
-                kind: database
+              - kind: database
                 name: catalogue-db
                 deleted: false
                 resources: {cpu: '2', memory: 4Gi, storage: 40Gi}
-              - project: boutique
-                kind: database
+              - kind: database
                 name: stats-db
                 deleted: true
                 resources: {cpu: '1', memory: 2Gi, storage: 20Gi}
@@ -2166,7 +2161,7 @@ components:
       summary: 4Gi of memory are missing
       value:
         code: quota_exceeded
-        message: The quota of the team Produit web lacks 4Gi of memory.
+        message: The quota of the project Boutique lacks 4Gi of memory.
         status: 409
         details:
           quota:
@@ -2300,11 +2295,11 @@ components:
         | `forbidden` | 403 | The role does not allow it |
         | `not_found` | 404 | It does not exist, or not for this person |
         | `name_taken` | 409 | Something else has this name |
-        | `quota_exceeded` | 409 | The quota of the team is too small |
+        | `quota_exceeded` | 409 | The quota of the project is too small |
         | `maximum_exceeded` | 409 | A rule of the team limits the size of a service |
         | `storage_shrink` | 409 | Storage can grow but never shrink |
         | `backup_missing` | 409 | No confirmed backup can be restored |
-        | `limit_below_usage` | 409 | More than this quota is already used by the team, or given to the teams |
+        | `limit_below_usage` | 409 | More than this quota is already used by the project, or given to the projects |
         | `capacity_exceeded` | 409 | The organization or the platform does not have enough left for this quota |
         | `last_owner` | 409 | A team always has an owner |
         | `not_empty` | 409 | Only an empty team or organization can be deleted |
@@ -2369,10 +2364,10 @@ components:
       required: [limit, used, requested, missing]
       properties:
         limit:
-          description: The quota of the team.
+          description: The quota of the project.
           $ref: '#/components/schemas/ResourcesTotal'
         used:
-          description: What the team uses before the change.
+          description: What the project uses before the change.
           $ref: '#/components/schemas/ResourcesTotal'
         requested:
           description: What the change adds, all copies included.
@@ -2387,8 +2382,8 @@ components:
       properties:
         available:
           description: |
-            For a team, what its organization has not given to any team yet. For an organization, what the
-            platform has not given to any organization yet.
+            For a project, what its organization has not given to any project yet. For an organization, what
+            the platform has not given to any organization yet.
           $ref: '#/components/schemas/ResourcesTotal'
         requested:
           description: What the change adds to the quota.
@@ -2579,41 +2574,41 @@ components:
           $ref: '#/components/schemas/ResourcesTotal'
     OrganizationQuota:
       type: object
-      required: [organization, limit, given, teams]
+      required: [organization, limit, given, projects]
       properties:
         organization:
           $ref: '#/components/schemas/OrganizationRef'
         limit:
           $ref: '#/components/schemas/ResourcesTotal'
         given:
-          description: The sum of the limits of the teams.
+          description: The sum of the limits of all its projects, listed below or not.
           $ref: '#/components/schemas/ResourcesTotal'
-        teams:
+        projects:
           type: array
-          description: Every team of the organization, sorted by name.
+          description: Those that the person who asks can open, sorted by name.
           items:
-            $ref: '#/components/schemas/TeamShare'
-    TeamShare:
+            $ref: '#/components/schemas/ProjectShare'
+    ProjectShare:
       type: object
-      required: [team, limit, used, services]
+      required: [project, limit, used, services]
       properties:
-        team:
-          $ref: '#/components/schemas/TeamRef'
+        project:
+          $ref: '#/components/schemas/ProjectRef'
         limit:
           $ref: '#/components/schemas/ResourcesTotal'
         used:
-          description: As in the quota of the team, deleted services included.
+          description: As in the quota of the project, deleted services included.
           $ref: '#/components/schemas/ResourcesTotal'
         services:
           type: integer
           minimum: 0
-          description: How many services the team has, without the deleted ones.
+          description: How many services the project has, without the deleted ones.
     Quota:
       type: object
-      required: [team, limit, used, consumers]
+      required: [project, limit, used, consumers]
       properties:
-        team:
-          $ref: '#/components/schemas/TeamRef'
+        project:
+          $ref: '#/components/schemas/ProjectRef'
         limit:
           $ref: '#/components/schemas/ResourcesTotal'
         used:
@@ -2621,15 +2616,13 @@ components:
           $ref: '#/components/schemas/ResourcesTotal'
         consumers:
           type: array
-          description: Every service of the team, and the deleted ones whose data still exists.
+          description: Every service of the project, and the deleted ones whose data still exists.
           items:
             $ref: '#/components/schemas/Consumer'
     Consumer:
       type: object
-      required: [project, kind, name, deleted, resources]
+      required: [kind, name, deleted, resources]
       properties:
-        project:
-          $ref: '#/components/schemas/Identifier'
         kind:
           $ref: '#/components/schemas/ServiceKind'
         name:
@@ -2642,7 +2635,7 @@ components:
     RuleMode:
       type: string
       enum: [free, limited]
-      description: '`free`: only the quota limits the team. `limited`: the maximum applies too.'
+      description: '`free`: only the quota limits the project. `limited`: the maximum applies too.'
     Rule:
       type: object
       required: [kind, mode, maximum]

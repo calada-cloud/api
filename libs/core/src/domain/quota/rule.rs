@@ -4,7 +4,7 @@ use crate::domain::{audit::Change, resources::ResourceKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleMode {
-    /// Only the quota limits the team
+    /// Only the quota limits the project
     Free,
     /// The maximum applies too
     Limited,
@@ -14,7 +14,7 @@ pub enum RuleMode {
 #[error("Use free or limited.")]
 pub struct InvalidRuleMode;
 
-/// What the members of a team can create alone.
+/// What the members of a project can create alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rule {
     pub mode: RuleMode,
@@ -29,7 +29,7 @@ pub struct RuleChange {
     pub maximum: Option<(ResourceKind, i64)>,
 }
 
-/// The rule of a team that never had one.
+/// The rule of a project that never had one.
 impl Default for Rule {
     fn default() -> Self {
         Self {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT 1 AS locked FROM quotas.limits WHERE team_id = $1 FOR UPDATE",
+  "query": "SELECT 1 AS locked FROM quotas.limits WHERE project_id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -18,5 +18,5 @@
       null
     ]
   },
-  "hash": "0b0613465d56b7104f5a2773e7021867d7479bb7bfe634b45a7f2a9b88d2235f"
+  "hash": "b9e3f1ed892afb0ba9e734235e4937868809356dab31af53078d5e591fb03526"
 }

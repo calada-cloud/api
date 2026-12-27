@@ -9,13 +9,14 @@ pub trait DirectoryRepository: Send {
         organization: &DirectoryOrganization,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    /// To call once the teams are saved.
+    /// To call once the projects have their quota.
     fn save_organization_limit(
         &mut self,
         organization: &DirectoryOrganization,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     /// Adds what is missing and updates the rest. Members that are not in `team` stay.
+    /// Refuses a project that the team does not have.
     fn save(&mut self, team: &DirectoryTeam) -> impl Future<Output = Result<(), CoreError>> + Send;
 }
 

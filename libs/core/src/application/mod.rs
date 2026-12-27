@@ -29,8 +29,8 @@ pub struct CaladaUseCase {
     pool: PgPool,
     platform: KubernetesPlatform,
     infra: Arc<InfraTeam>,
-    /// What a new team starts with
-    team_quota: Resources,
+    /// What a new project starts with
+    project_quota: Resources,
     /// `None` when people cannot open a database from their workstation
     sign_in: Option<Arc<DatabaseSignIn>>,
     /// The names already written, so that a request does not cost a write.
@@ -42,13 +42,13 @@ impl CaladaUseCase {
         pool: PgPool,
         platform: KubernetesPlatform,
         infra: InfraTeam,
-        team_quota: Resources,
+        project_quota: Resources,
     ) -> Self {
         Self {
             pool,
             platform,
             infra: Arc::new(infra),
-            team_quota,
+            project_quota,
             sign_in: None,
             signed_in: Arc::default(),
         }

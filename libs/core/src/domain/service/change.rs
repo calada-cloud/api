@@ -14,13 +14,13 @@ use crate::domain::{
     identifier::Identifier,
     person::Caller,
     project::{Project, ports::ProjectRepository},
-    quota::{ports::QuotaRepository, usage::TeamUsage},
+    quota::{ports::QuotaRepository, usage::Usage},
     team::may_change_services,
 };
 
 const ATTEMPTS: usize = 5;
 
-/// Changes the databases that exist. The lock on the quota of the team is held until the outcome is
+/// Changes the databases that exist. The lock on the quota of the project is held until the outcome is
 /// written, so that two changes never read the same state.
 pub struct ServiceChange<'a, P, Q, C, A, D> {
     pub projects: P,
@@ -152,24 +152,17 @@ where
     ) -> Result<Database, CoreError> {
         let Attempt { project, name, .. } = *attempt;
         may_change_services(attempt.caller, project.role).into_result()?;
-        let team = &project.team;
-        let limits = self.quotas.lock(&team.id).await?;
+        let limits = self.quotas.lock(&project.id).await?;
         for _ in 0..ATTEMPTS {
-            let usage = TeamUsage::read(
-                &team.id,
-                &mut self.creations,
-                &mut self.projects,
-                self.databases,
-            )
-            .await?;
-            let current = usage.find(&project.id, name).ok_or(CoreError::NotFound)?;
+            let usage = Usage::read(project, &mut self.creations, self.databases).await?;
+            let current = usage.find(name).ok_or(CoreError::NotFound)?;
             attempt.changes = patch.changes(current);
             let resources = patch.resources.unwrap_or(current.resources);
             if resources.storage_mib < current.resources.storage_mib {
                 return Err(CoreError::StorageShrink);
             }
             let total = resources.times(patch.copies.unwrap_or(current.copies));
-            limits.check(team, usage.total(), current.total(), total)?;
+            limits.check(project, usage.total(), current.total(), total)?;
             if let Some(database) = self.try_change(project, current, patch).await? {
                 return Ok(database);
             }
@@ -180,7 +173,7 @@ where
     async fn remove(&mut self, attempt: &mut Attempt<'_>) -> Result<(), CoreError> {
         let Attempt { project, name, .. } = *attempt;
         may_change_services(attempt.caller, project.role).into_result()?;
-        self.quotas.lock(&project.team.id).await?;
+        self.quotas.lock(&project.id).await?;
         let current = self.databases.find(project, name).await?;
         attempt.changes = current.ok_or(CoreError::NotFound)?.removal();
         match self.databases.delete(project, name).await? {
@@ -192,7 +185,7 @@ where
     async fn bring_back(&mut self, attempt: &mut Attempt<'_>) -> Result<Database, CoreError> {
         let Attempt { project, name, .. } = *attempt;
         may_change_services(attempt.caller, project.role).into_result()?;
-        self.quotas.lock(&project.team.id).await?;
+        self.quotas.lock(&project.id).await?;
         let recovered = self.databases.recover(project, name).await?;
         let database = recovered.ok_or(CoreError::NotFound)?;
         attempt.changes = database.recovery();
@@ -207,7 +200,7 @@ where
     ) -> Result<(), CoreError> {
         let Attempt { project, name, .. } = *attempt;
         may_change_services(attempt.caller, project.role).into_result()?;
-        self.quotas.lock(&project.team.id).await?;
+        self.quotas.lock(&project.id).await?;
         for _ in 0..ATTEMPTS {
             let current = self.databases.find(project, name).await?;
             let current = current.ok_or(CoreError::NotFound)?;
