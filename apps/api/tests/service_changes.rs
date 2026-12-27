@@ -18,8 +18,7 @@ fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
 /// Boutique, with a database of 2 cores, 4Gi of memory and 50Gi of storage.
 async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_project("Boutique").await;
         platform.enlarge("boutique").await;
         add(&platform, "boutique-db", resources("2", "4Gi", "50Gi")).await;
         test(platform).await;

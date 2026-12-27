@@ -24,22 +24,18 @@ async fn run(connection: &mut PgConnection, sql: &str) -> Result<PgQueryResult, 
         .map_err(|error| error.to_string())
 }
 
-async fn with_a_team(pool: &PgPool) -> Transaction<'_, Postgres> {
+async fn with_an_organization(pool: &PgPool) -> Transaction<'_, Postgres> {
     let mut tx = pool.begin().await.unwrap();
-    for sql in [
-        "INSERT INTO directory.organizations (id, name) VALUES ('test-org', 'Test')",
-        "INSERT INTO directory.teams (id, organization_id, name) VALUES ('test-team', 'test-org', 'Test')",
-    ] {
-        run(&mut tx, sql).await.unwrap();
-    }
+    let sql = "INSERT INTO directory.organizations (id, name) VALUES ('test-org', 'Test')";
+    run(&mut tx, sql).await.unwrap();
     tx
 }
 
 fn pending(action: &str, project: &str, kind: &str, service: &str) -> String {
     format!(
         "INSERT INTO provisioning.pending_creations
-             (id, action, team_id, project_id, project_name, service_kind, service_name, actor_id, actor_name)
-         VALUES ('{}', '{action}', 'test-team', '{project}', 'Test', {kind}, {service}, 'lea', 'Léa')",
+             (id, action, organization_id, project_id, project_name, service_kind, service_name, actor_id, actor_name)
+         VALUES ('{}', '{action}', 'test-org', '{project}', 'Test', {kind}, {service}, 'lea', 'Léa')",
         Uuid::now_v7()
     )
 }
@@ -103,7 +99,7 @@ async fn an_audit_entry_has_one_of_the_actions_of_the_contract() {
     let Some(pool) = database().await else {
         return;
     };
-    assert_eq!(ACTIONS.len(), 20);
+    assert_eq!(ACTIONS.len(), 23);
     let mut tx = pool.begin().await.unwrap();
     let entry = |action: &str| {
         format!(
@@ -149,7 +145,7 @@ async fn one_name_has_at_most_one_pending_creation() {
         ("service.create", "'database'", "'orders-db'"),
         ("service.restore", "'database'", "'orders-db'"),
     ] {
-        let mut tx = with_a_team(&pool).await;
+        let mut tx = with_an_organization(&pool).await;
         let creation = || pending(action, "boutique", kind, service);
         run(&mut tx, &creation()).await.unwrap();
         let refusal = run(&mut tx, &creation()).await.unwrap_err();
@@ -168,7 +164,7 @@ async fn a_pending_creation_names_a_service_only_when_it_creates_one() {
         pending("service.create", "boutique", "'database'", "NULL"),
         pending("service.restore", "boutique", "NULL", "NULL"),
     ] {
-        let mut tx = with_a_team(&pool).await;
+        let mut tx = with_an_organization(&pool).await;
         assert!(run(&mut tx, &sql).await.is_err(), "{sql}");
     }
 }
@@ -192,10 +188,10 @@ async fn a_project_identifier_is_a_valid_namespace_name() {
         ("boutique.ete", false),
         ("boutique\n", false),
     ] {
-        let mut tx = with_a_team(&pool).await;
+        let mut tx = with_an_organization(&pool).await;
         let project = format!(
-            "INSERT INTO directory.projects (id, uid, team_id, name)
-             VALUES ('{id}', '{}', 'test-team', 'Test')",
+            "INSERT INTO directory.projects (id, uid, organization_id, name)
+             VALUES ('{id}', '{}', 'test-org', 'Test')",
             Uuid::now_v7()
         );
         assert_eq!(run(&mut tx, &project).await.is_ok(), valid, "{id:?}");

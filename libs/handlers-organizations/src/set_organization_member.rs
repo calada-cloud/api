@@ -26,7 +26,7 @@ pub struct SetOrganizationMemberRequest {
         (status = 400, description = "The role is malformed", body = ApiErrorResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only owners change the members, and not themselves", body = ApiErrorResponse),
-        (status = 404, description = "The organization or the person does not exist, or the caller is not in the organization", body = ApiErrorResponse),
+        (status = 404, description = "The organization does not exist, the caller is not in it, or the person is not in it", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]

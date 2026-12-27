@@ -36,18 +36,14 @@ pub trait OrganizationRepository: Send {
         organization: &Identifier,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
+    /// The person neither joins nor leaves until the end of the transaction.
     fn lock_member(
         &mut self,
         organization: &Identifier,
         person: &PersonId,
     ) -> impl Future<Output = Result<Option<OrganizationRole>, CoreError>> + Send;
 
-    fn join(
-        &mut self,
-        organization: &Identifier,
-        person: &PersonId,
-    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
-
+    /// Changes the role of a member. Nobody joins this way.
     fn set_member(
         &mut self,
         organization: &Identifier,

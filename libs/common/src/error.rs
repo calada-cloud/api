@@ -50,9 +50,6 @@ pub enum CoreError {
     #[error("storage cannot shrink")]
     StorageShrink,
 
-    #[error("a team always has an owner")]
-    LastOwner,
-
     #[error("{0}")]
     NotEmpty(String),
 
@@ -80,7 +77,6 @@ pub enum ErrorCode {
     BackupMissing,
     LimitBelowUsage,
     CapacityExceeded,
-    LastOwner,
     NotEmpty,
     Internal,
     Unavailable,
@@ -123,7 +119,7 @@ pub struct ErrorDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub requested: Option<OneResource>,
-    /// What the team uses, or what the teams of the organization received
+    /// What the project uses, or what the projects of the organization received
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub used: Option<ResourcesTotal>,
@@ -134,7 +130,7 @@ pub struct ErrorDetails {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct CapacityShortage {
-    /// What the organization has not given to any team yet, or the platform to any organization
+    /// What the organization has not given to any project yet, or the platform to any organization
     pub available: ResourcesTotal,
     pub requested: ResourcesTotal,
     pub missing: ResourcesTotal,
@@ -183,7 +179,6 @@ impl CoreError {
             Self::BackupMissing(_) => ErrorCode::BackupMissing,
             Self::LimitBelowUsage { .. } => ErrorCode::LimitBelowUsage,
             Self::CapacityExceeded { .. } => ErrorCode::CapacityExceeded,
-            Self::LastOwner => ErrorCode::LastOwner,
             Self::NotEmpty(_) => ErrorCode::NotEmpty,
             Self::Unavailable(_) => ErrorCode::Unavailable,
             Self::Internal(_) => ErrorCode::Internal,
@@ -210,7 +205,6 @@ impl CoreError {
             | Self::NotEmpty(message)
             | Self::BackupMissing(message) => message.clone().into(),
             Self::StorageShrink => "Storage can grow but never shrink.".into(),
-            Self::LastOwner => "A team always has an owner.".into(),
             Self::Unavailable(_) => "The platform does not answer. Try again later.".into(),
             Self::Internal(_) => "Something went wrong in Calada.".into(),
         }

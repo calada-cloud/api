@@ -55,10 +55,10 @@ pub trait QuotaRepository: Send {
         organization: &Identifier,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    /// The quotas and the rules of the projects of a team.
-    fn delete_of_team(
+    /// With its rules.
+    fn delete(
         &mut self,
-        team: &Identifier,
+        project: &Identifier,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn limit(

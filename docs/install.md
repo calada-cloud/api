@@ -282,7 +282,7 @@ kubectl -n calada wait --for condition=Complete --timeout 60s job/import
 
 If the last command times out, `kubectl -n calada logs job/import` says what is wrong in the file. Nothing was imported.
 
-From now on, use the console. Another import would put back the quota of the file: see [Teams](../README.md#teams).
+From now on, use the console. Another import would put back the quota of the file: see [Organizations, projects and teams](../README.md#organizations-projects-and-teams).
 
 ## 9. The console
 

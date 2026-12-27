@@ -1,6 +1,6 @@
 # calada-api import examples/teams.yaml
 #
-# An import adds and updates. It never removes a team, a member or a maximum that is not in the file.
+# An import adds and updates. It never removes a team, a member, a role or a maximum that is not in the file.
 # `id` of a member is the `sub` of their FerrisKey account.
 organizations:
   - id: exemple
@@ -16,18 +16,23 @@ organizations:
       - id: produit-web
         name: Produit web
         members:
-          - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad, role: owner}
-          - {id: 00000000-0000-0000-0000-000000000002, name: Léa Martin, role: developer}
-          - {id: 00000000-0000-0000-0000-000000000003, name: Paul Girard, role: viewer}
-        # Optional: the projects of the team that already exist, with their quota. An import does not
-        # create a project. The maximum is the most one database can use, all copies included.
-        # Optional: one of cpu, memory, storage.
-        # projects:
-        #   - id: boutique
-        #     quota: {cpu: '16', memory: 32Gi, storage: 500Gi}
-        #     maximum:
-        #       database: {memory: 16Gi}
+          - {id: 00000000-0000-0000-0000-000000000001, name: Karim Haddad}
+          - {id: 00000000-0000-0000-0000-000000000002, name: Léa Martin}
+          - {id: 00000000-0000-0000-0000-000000000003, name: Paul Girard}
       - id: donnees
         name: Données
         members:
-          - {id: 00000000-0000-0000-0000-000000000004, name: Samira Benali, role: owner}
+          - {id: 00000000-0000-0000-0000-000000000004, name: Samira Benali}
+    # Optional: the projects that already exist, with their quota and who has a role on them: owner,
+    # developer or viewer. An import does not create a project. A team gives its role to its members, and
+    # the highest role of a person counts. Owners of the organization are owners of every project.
+    # The maximum is the most one database can use, all copies included: one of cpu, memory, storage.
+    # projects:
+    #   - id: boutique
+    #     quota: {cpu: '16', memory: 32Gi, storage: 500Gi}
+    #     maximum:
+    #       database: {memory: 16Gi}
+    #     teams:
+    #       - {id: produit-web, role: viewer}
+    #     people:
+    #       - {id: 00000000-0000-0000-0000-000000000002, role: developer}

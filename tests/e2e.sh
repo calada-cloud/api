@@ -130,7 +130,10 @@ marc=$(token marc.lefort)
 
 same "nobody enters without a token" 401 "$(status "$(call none /session)")"
 same "Léa signs in with FerrisKey, behind a private authority" "Léa Martin" "$(body "$(call "$lea" /session)" .person.name)"
-same "Karim creates a project" 201 "$(status "$(call "$karim" /projects '{"team": "produit-web", "name": "Boutique été"}')")"
+same "Karim creates a project" 201 "$(status "$(call "$karim" /projects '{"organization": "exemple", "name": "Boutique été"}')")"
+same "Léa does not see it yet" 404 "$(status "$(call "$lea" /projects/boutique-ete)")"
+same "Karim makes Léa a developer" 204 \
+  "$(status "$(call "$karim" "/projects/boutique-ete/people/$(sub lea.martin)" '{"role": "developer"}' PUT)")"
 same "its namespace has the label of Calada" boutique-ete \
   "$(kubectl get namespaces -l calada.cloud/project -o 'jsonpath={.items[*].metadata.name}')"
 
@@ -144,7 +147,7 @@ larger='{"limit": {"cpu": "4", "memory": "8Gi", "storage": "40Gi"}}'
 answer=$(call "$karim" /projects/boutique-ete/quota "$larger" PUT)
 same "Karim gives the project a larger quota" "200 4 250m" \
   "$(status "$answer") $(body "$answer" '.limit.cpu + " " + .used.cpu')"
-same "another team does not see the project" 404 "$(status "$(call "$samira" $services)")"
+same "Samira does not see the project" 404 "$(status "$(call "$samira" $services)")"
 audit="select string_agg(concat_ws(' ', service_name, outcome, error->>'code'), ', ' order by at)
   from audit.entries where action = 'service.create'"
 same "the audit log has both" "boutique-db allowed, stock-db refused quota_exceeded" \

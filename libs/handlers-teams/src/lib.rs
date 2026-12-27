@@ -1,11 +1,9 @@
+pub mod add_member;
 pub mod create_team;
 pub mod delete_team;
 pub mod get_team;
-pub mod list_people;
-pub mod list_teams;
 pub mod remove_member;
 pub mod response;
-pub mod set_member;
 
 use axum::Router;
 use axum_extra::routing::{RouterExt, TypedPath};
@@ -32,18 +30,12 @@ pub struct MemberPath {
     person: String,
 }
 
-#[derive(TypedPath, Deserialize)]
-#[typed_path("/people")]
-pub struct PeoplePath;
-
 pub fn router() -> Router<AppState> {
     Router::new()
-        .typed_get(list_teams::handler)
         .typed_post(create_team::handler)
         .typed_delete(delete_team::handler)
         .typed_get(get_team::handler)
-        .typed_get(list_people::handler)
-        .typed_put(set_member::handler)
+        .typed_put(add_member::handler)
         .typed_delete(remove_member::handler)
 }
 

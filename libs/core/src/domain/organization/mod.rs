@@ -98,7 +98,7 @@ pub fn may_delete(caller: &Caller, role: Option<OrganizationRole>) -> Access {
     }
 }
 
-pub fn may_create_teams(caller: &Caller, role: Option<OrganizationRole>) -> Access {
+pub fn may_manage_teams(caller: &Caller, role: Option<OrganizationRole>) -> Access {
     match role {
         _ if caller.infra => Access::Granted,
         Some(OrganizationRole::Owner) => Access::Granted,
@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn owners_rename_their_organization_and_create_its_teams() {
+    fn owners_rename_their_organization_and_manage_its_teams() {
         use OrganizationRole::{Member, Owner};
         for (infra, role, expected) in [
             (true, None, Access::Granted),
@@ -171,7 +171,7 @@ mod tests {
             let caller = caller(infra);
             assert_eq!(may_rename(&caller, role), expected, "{infra} {role:?}");
             assert_eq!(
-                may_create_teams(&caller, role),
+                may_manage_teams(&caller, role),
                 expected,
                 "{infra} {role:?}"
             );

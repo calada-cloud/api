@@ -27,9 +27,10 @@ pub struct AuditEntryResponse {
     outcome: String,
     #[schema(required)]
     organization: Option<NamedResponse>,
+    /// Set when the change is about a team, or about its role on a project
     #[schema(required)]
     team: Option<NamedResponse>,
-    /// `null` when the change is about a team
+    /// `null` when the change is about a team or an organization
     #[schema(required)]
     project: Option<NamedResponse>,
     /// `null` when the change is about a project or a team
@@ -38,7 +39,7 @@ pub struct AuditEntryResponse {
     /// Set when an access is given or removed
     #[schema(required)]
     beneficiary: Option<BeneficiaryResponse>,
-    /// Set when a member is added, changed or removed
+    /// Set when a person joins or leaves a team or an organization, or when their role changes
     #[schema(required)]
     member: Option<NamedResponse>,
     changes: Vec<ChangeResponse>,
@@ -109,6 +110,7 @@ pub struct FacetsResponse {
     error: Vec<FacetValueResponse>,
     action: Vec<FacetValueResponse>,
     organization: Vec<FacetValueResponse>,
+    project: Vec<FacetValueResponse>,
     team: Vec<FacetValueResponse>,
     actor: Vec<FacetValueResponse>,
     resource: Vec<FacetValueResponse>,
@@ -219,6 +221,7 @@ impl From<Facets> for FacetsResponse {
             error: values(facets.error),
             action: values(facets.action),
             organization: values(facets.organization),
+            project: values(facets.project),
             team: values(facets.team),
             actor: values(facets.actor),
             resource: values(facets.resource),

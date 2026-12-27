@@ -1,7 +1,7 @@
 use calada_core::domain::{
     creation::ProjectRef,
     person::Person,
-    team::{Member, TeamDetails},
+    team::{Role, TeamDetails},
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -12,8 +12,9 @@ pub struct TeamResponse {
     id: String,
     name: String,
     organization: OrganizationRefResponse,
-    projects: Vec<ProjectRefResponse>,
-    members: Vec<MemberResponse>,
+    members: Vec<PersonResponse>,
+    /// The role of the team on each project that the caller can open
+    projects: Vec<ProjectRoleResponse>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -31,9 +32,9 @@ pub struct ProjectRefResponse {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-#[schema(as = Member)]
-pub struct MemberResponse {
-    person: PersonResponse,
+#[schema(as = ProjectRole)]
+pub struct ProjectRoleResponse {
+    project: ProjectRefResponse,
     #[schema(value_type = RoleSchema)]
     role: &'static str,
 }
@@ -73,11 +74,11 @@ impl From<ProjectRef> for ProjectRefResponse {
     }
 }
 
-impl From<Member> for MemberResponse {
-    fn from(member: Member) -> Self {
+impl From<(ProjectRef, Role)> for ProjectRoleResponse {
+    fn from((project, role): (ProjectRef, Role)) -> Self {
         Self {
-            person: member.person.into(),
-            role: member.role.as_str(),
+            project: project.into(),
+            role: role.as_str(),
         }
     }
 }

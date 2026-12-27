@@ -18,15 +18,13 @@ async fn two_organizations(platform: &Platform) {
          "members": [{"id": "otto", "name": "Otto Klein", "role": "owner"}],
          "teams": [{
             "id": "atelier", "name": "Atelier",
-            "members": [{"id": "ines", "name": "Inès Morel", "role": "owner"}],
+            "members": [{"id": "ines", "name": "Inès Morel"}],
          }]},
     ]);
     support::import(&platform.pool, organizations).await;
-    for (who, team, name) in [
-        ("karim", "produit-web", "Boutique"),
-        ("ines", "atelier", "Forge"),
-    ] {
-        let project = json!({"team": team, "name": name});
+    for (who, organization, name) in [("karim", "exemple", "Boutique"), ("ines", "autre", "Forge")]
+    {
+        let project = json!({"organization": organization, "name": name});
         let (status, answer) = platform.post(who, "/projects", project).await;
         assert_eq!(status, StatusCode::CREATED, "{answer}");
     }
@@ -184,8 +182,7 @@ async fn nobody_else_reads_the_log_of_an_organization() {
 async fn the_log_of_an_organization_accepts_the_filters() {
     with_platform(async |platform| {
         two_organizations(&platform).await;
-        let refused = json!({"team": "produit-web", "name": "Vitrine"});
-        platform.post("paul", "/projects", refused).await;
+        platform.create_project("paul", "Boutique").await;
         let path = "/organizations/exemple/audit-log";
         for (query, expected) in [
             ("", vec!["paul", "karim"]),

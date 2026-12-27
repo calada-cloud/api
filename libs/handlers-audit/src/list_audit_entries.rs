@@ -41,6 +41,7 @@ pub(crate) fn search(mut parameters: Parameters) -> Result<AuditSearch, CoreErro
         ("error" = Option<Vec<String>>, Query),
         ("action" = Option<Vec<String>>, Query),
         ("organization" = Option<Vec<String>>, Query, description = "Identifiers or names"),
+        ("project" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("team" = Option<Vec<String>>, Query, description = "Identifiers or names"),
         ("actor" = Option<Vec<String>>, Query, description = "Identities or names"),
         ("resource" = Option<Vec<String>>, Query, description = "The service, or else the project, the team or the organization"),

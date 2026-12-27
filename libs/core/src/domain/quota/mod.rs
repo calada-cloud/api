@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use uuid::Uuid;
 
-    use crate::domain::{identifier::Identifier, team::Team};
+    use crate::domain::identifier::Identifier;
 
     const GIB: i64 = 1024;
     const NONE: Resources = Resources {
@@ -178,11 +178,7 @@ mod tests {
         Project {
             uid: Uuid::nil(),
             name: "Boutique".into(),
-            team: Team {
-                id: id.clone(),
-                name: "Produit web".into(),
-                organization,
-            },
+            organization,
             role: None,
             id,
         }

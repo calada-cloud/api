@@ -11,7 +11,10 @@ use calada_handlers_organizations::{
     set_organization_member,
 };
 use calada_handlers_platform::{self as platform, get_platform};
-use calada_handlers_projects::{self as projects, create_project, list_projects};
+use calada_handlers_projects::{
+    self as projects, create_project, delete_project, get_project, list_projects,
+    remove_project_person, remove_project_team, set_project_person, set_project_team,
+};
 use calada_handlers_quotas::{
     self as quotas, get_organization_quota, get_quota, list_organization_quotas, list_quotas,
     list_rules, set_organization_quota, set_quota, set_rule,
@@ -21,8 +24,7 @@ use calada_handlers_services::{
     list_deleted_services, list_services, recover_service, revoke_access, update_service,
 };
 use calada_handlers_teams::{
-    self as teams, create_team, delete_team, get_team, list_people, list_teams, remove_member,
-    set_member,
+    self as teams, add_member, create_team, delete_team, get_team, remove_member,
 };
 use utoipa::{
     Modify, OpenApi,
@@ -43,17 +45,21 @@ use utoipa::{
         delete_organization::handler,
         get_organization::handler,
         list_organization_teams::handler,
-        list_teams::handler,
         create_team::handler,
         delete_team::handler,
         get_team::handler,
-        list_people::handler,
-        set_member::handler,
+        add_member::handler,
         remove_member::handler,
         set_organization_member::handler,
         remove_organization_member::handler,
         list_projects::handler,
         create_project::handler,
+        get_project::handler,
+        delete_project::handler,
+        set_project_team::handler,
+        remove_project_team::handler,
+        set_project_person::handler,
+        remove_project_person::handler,
         list_all_services::handler,
         list_services::handler,
         create_service::handler,
@@ -86,14 +92,14 @@ use utoipa::{
         (name = health::TAG, description = "Whether the API can serve requests"),
         (name = identity::TAG, description = "The person who is signed in"),
         (name = catalog::TAG, description = "What can be created"),
-        (name = organizations::TAG, description = "A group of teams and projects, with its own quota and members"),
-        (name = teams::TAG, description = "The people of a team, and who can be added to one"),
-        (name = projects::TAG, description = "A project belongs to one team and contains services"),
+        (name = organizations::TAG, description = "Projects, teams and members, with a quota"),
+        (name = teams::TAG, description = "People who get the same role on a project together"),
+        (name = projects::TAG, description = "A project belongs to one organization and contains services"),
         (name = services::TAG, description = "What runs in a project"),
         (name = services::ACCESS_TAG, description = "Who can use a service"),
         (name = services::DELETED_TAG, description = "What was deleted and still has its data"),
         (name = quotas::TAG, description = "What the services of a project can use in all"),
-        (name = quotas::RULES_TAG, description = "What the members of a project can create alone"),
+        (name = quotas::RULES_TAG, description = "What can be created alone in a project"),
         (name = platform::TAG, description = "The machines, and the memory the services reserve"),
         (name = audit::TAG, description = "Who changed what, and what was refused"),
     )

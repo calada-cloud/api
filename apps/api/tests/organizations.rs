@@ -95,7 +95,7 @@ fn with_another_organization() -> Value {
         .unwrap()
         .push(json!({"id": "labo", "name": "Labo", "teams": [{
             "id": "recherche", "name": "Recherche",
-            "members": [{"id": "tom", "name": "Tom Nguyen", "role": "owner"}],
+            "members": [{"id": "tom", "name": "Tom Nguyen"}],
         }]}));
     file
 }
@@ -145,9 +145,10 @@ async fn the_infra_team_gets_an_organization_without_a_role_and_another_organiza
 async fn a_member_sees_every_team_of_the_organization_with_its_projects_and_members() {
     with_platform(async |platform| {
         import(&platform.pool, with_another_organization()).await;
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        let (status, _) = platform.post("karim", "/projects", project).await;
-        assert_eq!(status, StatusCode::CREATED);
+        platform.open_project("Boutique").await;
+        let path = "/projects/boutique/teams/produit-web";
+        let (status, _) = platform.put("karim", path, json!({"role": "viewer"})).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
         platform.get_as("karim", "Karim Haddad", "/session").await;
 
         let (status, body) = platform.get("lea", "/organizations/exemple/teams").await;
@@ -159,15 +160,15 @@ async fn a_member_sees_every_team_of_the_organization_with_its_projects_and_memb
                 {
                     "id": "donnees", "name": "Données", "organization": exemple,
                     "projects": [],
-                    "members": [member("samira", "Samira Benali", "owner")],
+                    "members": [person("samira", "Samira Benali")],
                 },
                 {
                     "id": "produit-web", "name": "Produit web", "organization": exemple,
-                    "projects": [{"id": "boutique", "name": "Boutique"}],
+                    "projects": [{"project": {"id": "boutique", "name": "Boutique"}, "role": "viewer"}],
                     "members": [
-                        member("karim", "Karim Haddad", "owner"),
-                        member("lea", "Léa Martin", "developer"),
-                        member("paul", "Paul Girard", "viewer"),
+                        person("karim", "Karim Haddad"),
+                        person("lea", "Léa Martin"),
+                        person("paul", "Paul Girard"),
                     ],
                 },
             ]})
@@ -178,6 +179,8 @@ async fn a_member_sees_every_team_of_the_organization_with_its_projects_and_memb
             .get_as("samira", "Samira Benali", "/projects")
             .await;
         assert_eq!(projects["items"], json!([]));
+        let (_, seen) = platform.get("samira", "/organizations/exemple/teams").await;
+        assert_eq!(seen["items"][1]["projects"], json!([]));
     })
     .await;
 }
@@ -204,12 +207,9 @@ async fn an_unknown_organization_is_not_found() {
 #[tokio::test]
 async fn the_migration_makes_every_team_member_a_member_of_the_organization() {
     with_platform(async |platform| {
-        for sql in [
-            include_str!("../../../migrations/20261225000009_organization_members.down.sql"),
-            include_str!("../../../migrations/20261225000009_organization_members.up.sql"),
-        ] {
-            sqlx::raw_sql(sql).execute(&platform.pool).await.unwrap();
-        }
+        let migrator = sqlx::migrate!("../../migrations");
+        migrator.undo(&platform.pool, 20261225000008).await.unwrap();
+        migrator.run(&platform.pool).await.unwrap();
         let counts = "SELECT concat_ws(' ', count(*), count(o.person_id))
             FROM directory.members m
             JOIN directory.teams t ON t.id = m.team_id

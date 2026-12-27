@@ -6,6 +6,7 @@ use thiserror::Error;
 use super::{Directory, DirectoryOrganization, DirectoryProject, DirectoryTeam};
 use crate::domain::{
     identifier::{DisplayName, Identifier},
+    organization::OrganizationRole,
     person::{Person, PersonId},
     resources::{RESOURCE_KINDS, ResourceKind, Resources},
     team::{Organization, Role, Team},
@@ -26,6 +27,8 @@ struct OrganizationEntry {
     members: Vec<MemberEntry>,
     quota: Option<QuotaEntry>,
     teams: Vec<TeamEntry>,
+    #[serde(default)]
+    projects: Vec<ProjectEntry>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,18 +36,34 @@ struct OrganizationEntry {
 struct TeamEntry {
     id: String,
     name: String,
-    members: Vec<MemberEntry>,
-    #[serde(default)]
-    projects: Vec<ProjectEntry>,
+    members: Vec<PersonEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersonEntry {
+    id: String,
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectEntry {
     id: String,
-    quota: QuotaEntry,
+    quota: Option<QuotaEntry>,
     #[serde(default)]
     maximum: MaximumEntry,
+    #[serde(default)]
+    teams: Vec<RoleEntry>,
+    #[serde(default)]
+    people: Vec<RoleEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoleEntry {
+    id: String,
+    role: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,14 +138,17 @@ impl TryFrom<DirectoryFile> for Directory {
                 if !known.insert(team.team.id.clone()) {
                     return at(&place, Err("it appears twice"));
                 }
-                for project in &team.projects {
-                    if !projects.insert(project.id.clone()) {
-                        let place = format!("project {:?}", project.id.as_str());
-                        return at(&place, Err("it appears twice"));
-                    }
-                    given = given.plus(project.quota);
-                }
                 teams.push(team);
+            }
+            let mut ours = Vec::new();
+            for project in entry.projects {
+                let place = format!("project {:?}", project.id);
+                let project = directory_project(&place, project)?;
+                if !projects.insert(project.id.clone()) {
+                    return at(&place, Err("it appears twice"));
+                }
+                given = given.plus(project.quota.unwrap_or_default());
+                ours.push(project);
             }
             if let Some(quota) = quota {
                 check_shared(&place, quota, given)?;
@@ -135,6 +157,7 @@ impl TryFrom<DirectoryFile> for Directory {
                 organization,
                 members,
                 quota,
+                projects: ours,
             });
         }
         Ok(Self {
@@ -166,26 +189,17 @@ fn resources(place: &str, quota: &QuotaEntry) -> Result<Resources, InvalidDirect
     })
 }
 
-fn members_of<R>(
+fn members_of(
     place: &str,
     entries: Vec<MemberEntry>,
-) -> Result<Vec<(Person, R)>, InvalidDirectory>
-where
-    R: TryFrom<String>,
-    R::Error: ToString,
-{
+) -> Result<Vec<(Person, OrganizationRole)>, InvalidDirectory> {
     let mut members = Vec::new();
     let mut people = HashSet::new();
     for member in entries {
-        let place = format!("{place}, member {:?}", member.id);
-        let person = Person {
-            id: at(&place, PersonId::try_from(member.id))?,
-            name: member.name,
-        };
-        if !people.insert(person.id.clone()) {
-            return at(&place, Err("the person appears twice"));
-        }
-        members.push((person, at(&place, R::try_from(member.role))?));
+        let role_place = format!("{place}, member {:?}", member.id);
+        let person = person(place, &mut people, member.id, member.name)?;
+        let role = at(&role_place, OrganizationRole::try_from(member.role))?;
+        members.push((person, role));
     }
     Ok(members)
 }
@@ -195,11 +209,11 @@ fn directory_team(
     organization: &Organization,
     entry: TeamEntry,
 ) -> Result<DirectoryTeam, InvalidDirectory> {
-    let members = members_of::<Role>(place, entry.members)?;
-    if !members.iter().any(|(_, role)| *role == Role::Owner) {
-        return at(place, Err("it needs an owner"));
+    let mut members = Vec::new();
+    let mut people = HashSet::new();
+    for member in entry.members {
+        members.push(person(place, &mut people, member.id, member.name)?);
     }
-    let projects = entry.projects.into_iter().map(directory_project);
     Ok(DirectoryTeam {
         team: Team {
             id: at(place, Identifier::try_from(entry.id))?,
@@ -207,12 +221,49 @@ fn directory_team(
             organization: organization.clone(),
         },
         members,
-        projects: projects.collect::<Result<_, _>>()?,
     })
 }
 
-fn directory_project(entry: ProjectEntry) -> Result<DirectoryProject, InvalidDirectory> {
-    let place = &format!("project {:?}", entry.id);
+/// Refuses someone who is already in `known`.
+fn person(
+    place: &str,
+    known: &mut HashSet<PersonId>,
+    id: String,
+    name: String,
+) -> Result<Person, InvalidDirectory> {
+    let place = format!("{place}, member {id:?}");
+    let id = at(&place, PersonId::try_from(id))?;
+    if !known.insert(id.clone()) {
+        return at(&place, Err("the person appears twice"));
+    }
+    Ok(Person { id, name })
+}
+
+fn roles_of<T>(
+    place: &str,
+    kind: &str,
+    entries: Vec<RoleEntry>,
+) -> Result<Vec<(T, Role)>, InvalidDirectory>
+where
+    T: TryFrom<String> + PartialEq,
+    T::Error: ToString,
+{
+    let mut roles = Vec::<(T, Role)>::new();
+    for entry in entries {
+        let place = format!("{place}, {kind} {:?}", entry.id);
+        let id = at(&place, T::try_from(entry.id))?;
+        if roles.iter().any(|(known, _)| *known == id) {
+            return at(&place, Err("it appears twice"));
+        }
+        roles.push((id, at(&place, Role::try_from(entry.role))?));
+    }
+    Ok(roles)
+}
+
+fn directory_project(
+    place: &str,
+    entry: ProjectEntry,
+) -> Result<DirectoryProject, InvalidDirectory> {
     let amount = |kind: ResourceKind, quantity: &str| {
         at(&format!("{place}, {}", kind.as_str()), kind.parse(quantity))
     };
@@ -236,8 +287,13 @@ fn directory_project(entry: ProjectEntry) -> Result<DirectoryProject, InvalidDir
     }
     Ok(DirectoryProject {
         id: at(place, Identifier::try_from(entry.id))?,
-        quota: resources(place, &entry.quota)?,
+        quota: entry
+            .quota
+            .map(|quota| resources(place, &quota))
+            .transpose()?,
         database_maximum: maximum,
+        teams: roles_of(place, "team", entry.teams)?,
+        people: roles_of(place, "person", entry.people)?,
     })
 }
 
@@ -251,24 +307,29 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::domain::organization::OrganizationRole;
 
-    fn team(change: impl FnOnce(&mut Value)) -> Result<Directory, String> {
-        let mut team = json!({
-            "id": "produit-web",
-            "name": "Produit web",
-            "members": [
-                {"id": "karim", "name": "Karim Haddad", "role": "owner"},
-                {"id": "lea", "name": "Léa Martin", "role": "developer"},
-            ],
+    fn example(change: impl FnOnce(&mut Value)) -> Result<Directory, String> {
+        let mut organization = json!({
+            "id": "exemple",
+            "name": "Exemple",
+            "teams": [{
+                "id": "produit-web",
+                "name": "Produit web",
+                "members": [
+                    {"id": "karim", "name": "Karim Haddad"},
+                    {"id": "lea", "name": "Léa Martin"},
+                ],
+            }],
             "projects": [{
                 "id": "boutique",
                 "quota": {"cpu": "16", "memory": "32Gi", "storage": "500Gi"},
                 "maximum": {"database": {"memory": "16Gi"}},
+                "teams": [{"id": "produit-web", "role": "viewer"}],
+                "people": [{"id": "karim", "role": "owner"}, {"id": "lea", "role": "developer"}],
             }],
         });
-        change(&mut team);
-        read(json!([{"id": "exemple", "name": "Exemple", "teams": [team]}]))
+        change(&mut organization);
+        read(json!([organization]))
     }
 
     fn read(organizations: Value) -> Result<Directory, String> {
@@ -278,52 +339,84 @@ mod tests {
     }
 
     #[test]
-    fn a_team_has_members_and_projects_with_a_quota_and_a_maximum() {
-        let directory = team(|_| {}).unwrap();
+    fn a_project_has_a_quota_a_maximum_and_roles() {
+        let directory = example(|_| {}).unwrap();
         let team = &directory.teams[0];
         assert_eq!(team.team.organization.id.as_str(), "exemple");
-        assert_eq!(team.members[1].1, Role::Developer);
-        let project = &team.projects[0];
+        assert_eq!(team.members[1].id.as_str(), "lea");
+        let project = &directory.organizations[0].projects[0];
         assert_eq!(project.id.as_str(), "boutique");
-        assert_eq!(project.quota.memory_mib, 32 * 1024);
+        assert_eq!(project.quota.unwrap().memory_mib, 32 * 1024);
         assert_eq!(
             project.database_maximum,
             Some((ResourceKind::Memory, 16 * 1024))
         );
+        assert_eq!(project.teams, [(team.team.id.clone(), Role::Viewer)]);
+        let people = project.people.iter();
+        assert_eq!(
+            people
+                .map(|(id, role)| (id.as_str(), *role))
+                .collect::<Vec<_>>(),
+            [("karim", Role::Owner), ("lea", Role::Developer)]
+        );
     }
 
     #[test]
-    fn the_maximum_and_the_projects_are_optional() {
-        let directory = team(|team| {
-            let project = team["projects"][0].as_object_mut();
-            project.unwrap().remove("maximum");
+    fn a_project_only_needs_its_identifier_and_an_organization_needs_no_project() {
+        let directory = example(|file| file["projects"] = json!([{"id": "boutique"}])).unwrap();
+        let project = &directory.organizations[0].projects[0];
+        assert_eq!((project.quota, project.database_maximum), (None, None));
+        assert!(project.teams.is_empty() && project.people.is_empty());
+        let directory = example(|file| {
+            file.as_object_mut().unwrap().remove("projects");
         });
-        let projects = &directory.unwrap().teams[0].projects;
-        assert_eq!(projects[0].database_maximum, None);
-        let directory = team(|team| {
-            team.as_object_mut().unwrap().remove("projects");
-        });
-        assert_eq!(directory.unwrap().teams[0].projects, []);
+        assert_eq!(directory.unwrap().organizations[0].projects, []);
     }
 
     #[test]
     fn a_mistake_in_the_file_says_where_it_is() {
         for (path, value, expected) in [
-            ("/id", json!("Produit"), "team \"Produit\": Use 1 to 63"),
+            (
+                "/teams/0/id",
+                json!("Produit"),
+                "team \"Produit\": Use 1 to 63",
+            ),
             (
                 "/projects/0/id",
                 json!("Boutique"),
                 "project \"Boutique\": Use 1 to 63",
             ),
-            ("/name", json!("!"), "team \"produit-web\": Use at least"),
-            ("/members/0/role", json!("viewer"), "it needs an owner"),
             (
-                "/members/0/role",
-                json!("admin"),
-                "member \"karim\": the role is",
+                "/teams/0/name",
+                json!("!"),
+                "team \"produit-web\": Use at least",
             ),
-            ("/members/1/id", json!("karim"), "the person appears twice"),
-            ("/members/1/id", json!(""), "a person id has"),
+            (
+                "/teams/0/members/0",
+                json!({"id": "karim", "name": "Karim", "role": "owner"}),
+                "unknown field `role`",
+            ),
+            (
+                "/teams/0/members/1/id",
+                json!("karim"),
+                "the person appears twice",
+            ),
+            ("/teams/0/members/1/id", json!(""), "a person id has"),
+            (
+                "/projects/0/people/0/role",
+                json!("admin"),
+                "project \"boutique\", person \"karim\": the role is",
+            ),
+            (
+                "/projects/0/people/1/id",
+                json!("karim"),
+                "project \"boutique\", person \"karim\": it appears twice",
+            ),
+            (
+                "/projects/0/teams/0/id",
+                json!("Produit"),
+                "project \"boutique\", team \"Produit\": Use 1 to 63",
+            ),
             (
                 "/projects/0/quota/cpu",
                 json!("16Gi"),
@@ -346,7 +439,7 @@ mod tests {
             ),
             ("/projects/0/maximum", json!({"cache": {}}), "unknown field"),
         ] {
-            let error = team(|team| *team.pointer_mut(path).unwrap() = value).unwrap_err();
+            let error = example(|file| *file.pointer_mut(path).unwrap() = value).unwrap_err();
             assert!(error.contains(expected), "{path}: {error}");
         }
     }
@@ -409,14 +502,11 @@ mod tests {
             read(json!([{
                 "id": "exemple", "name": "Exemple",
                 "quota": {"cpu": cpu, "memory": "1Gi", "storage": "1Gi"},
-                "teams": [{
-                    "id": "a", "name": "A",
-                    "members": [{"id": "lea", "name": "Léa", "role": "owner"}],
-                    "projects": [
-                        {"id": "b", "quota": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"}},
-                        {"id": "c", "quota": {"cpu": "1", "memory": "0", "storage": "0"}},
-                    ],
-                }],
+                "teams": [],
+                "projects": [
+                    {"id": "b", "quota": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"}},
+                    {"id": "c", "quota": {"cpu": "1", "memory": "0", "storage": "0"}},
+                ],
             }]))
         };
         let quota = file("2").unwrap().organizations[0].quota;
@@ -432,10 +522,15 @@ mod tests {
         let empty = json!({"id": "a", "name": "A", "teams": []});
         let error = read(json!([empty, empty])).unwrap_err();
         assert_eq!(error, "organization \"a\": it appears twice");
-        let error = team(|team| {
-            let project = team["projects"][0].clone();
-            team["projects"].as_array_mut().unwrap().push(project);
-        });
-        assert_eq!(error.unwrap_err(), "project \"boutique\": it appears twice");
+        for (list, expected) in [
+            ("teams", "team \"produit-web\": it appears twice"),
+            ("projects", "project \"boutique\": it appears twice"),
+        ] {
+            let error = example(|file| {
+                let first = file[list][0].clone();
+                file[list].as_array_mut().unwrap().push(first);
+            });
+            assert_eq!(error.unwrap_err(), expected);
+        }
     }
 }

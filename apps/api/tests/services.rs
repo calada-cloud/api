@@ -23,19 +23,17 @@ fn small(name: &str) -> Value {
     database(name, "2", "4Gi", "50Gi")
 }
 
-/// Karim's team, with the project Boutique.
+/// With the project Boutique, that Karim shares with Léa and Paul.
 async fn with_boutique(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
-        add_project(&platform, "karim", "produit-web", "Boutique").await;
+        add_project(&platform, "Boutique").await;
         test(platform).await;
     })
     .await;
 }
 
-async fn add_project(platform: &Platform, who: &str, team: &str, name: &str) {
-    let project = json!({"team": team, "name": name});
-    let (status, _) = platform.post(who, "/projects", project).await;
-    assert_eq!(status, StatusCode::CREATED);
+async fn add_project(platform: &Platform, name: &str) {
+    platform.open_project(name).await;
     platform.enlarge(&name.to_lowercase()).await;
 }
 
@@ -147,7 +145,7 @@ async fn a_developer_creates_a_database_and_sees_it_go_online() {
 async fn connection(sign_in: Option<DatabaseSignIn>, version: &str, outside: Value) -> Value {
     let mut connection = Value::Null;
     with_sign_in(sign_in, async |platform| {
-        add_project(&platform, "karim", "produit-web", "Boutique").await;
+        add_project(&platform, "Boutique").await;
         let mut request = small("commandes-db");
         request["version"] = json!(version);
         let (status, _) = platform.post("lea", SERVICES, request).await;
@@ -233,7 +231,7 @@ async fn a_database_made_with_kubectl_is_listed_and_counted() {
 #[tokio::test]
 async fn simultaneous_creations_never_exceed_the_quota() {
     with_boutique(async |platform| {
-        add_project(&platform, "karim", "produit-web", "Atelier").await;
+        add_project(&platform, "Atelier").await;
         // Each project has 32Gi: room for 4 databases of 8Gi.
         let requests = (0..16).map(|number| {
             let project = ["boutique", "atelier"][number % 2];
@@ -298,7 +296,7 @@ async fn every_copy_counts_for_the_quota_and_for_the_maximum() {
 #[tokio::test]
 async fn a_name_is_used_once_in_a_project() {
     with_boutique(async |platform| {
-        add_project(&platform, "karim", "produit-web", "Atelier").await;
+        add_project(&platform, "Atelier").await;
         let requests = (0..5).map(|_| platform.post("lea", SERVICES, small("commandes-db")));
         let answers = join_all(requests).await;
         let created = answers
@@ -317,7 +315,7 @@ async fn a_name_is_used_once_in_a_project() {
 }
 
 #[tokio::test]
-async fn the_role_and_the_team_are_checked() {
+async fn the_role_on_the_project_is_checked() {
     with_boutique(async |platform| {
         let (status, _) = platform.post("paul", SERVICES, small("a-db")).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -354,7 +352,8 @@ async fn the_role_and_the_team_are_checked() {
 #[tokio::test]
 async fn only_the_infra_team_sees_the_services_of_every_project() {
     with_boutique(async |platform| {
-        add_project(&platform, "samira", "donnees", "Analyses").await;
+        platform.create_project("samira", "Analyses").await;
+        platform.enlarge("analyses").await;
         platform.post("lea", SERVICES, small("b-db")).await;
         platform.post("lea", SERVICES, small("a-db")).await;
         platform
@@ -428,9 +427,9 @@ async fn a_lost_answer_keeps_its_share_of_the_quota_until_it_is_settled() {
     with_boutique(async |platform| {
         // Listing must work while the creation is lost, so the row is written by hand.
         let sql = "INSERT INTO provisioning.pending_creations
-                       (id, action, team_id, project_id, project_name, service_kind, service_name,
+                       (id, action, organization_id, project_id, project_name, service_kind, service_name,
                         cpu_millicores, memory_mib, storage_mib, actor_id, actor_name)
-                   VALUES (gen_random_uuid(), 'service.create', 'produit-web', 'boutique', 'Boutique',
+                   VALUES (gen_random_uuid(), 'service.create', 'exemple', 'boutique', 'Boutique',
                            'database', 'lost-db', 15000, 1024, 1024, 'lea', 'Léa Martin')";
         sqlx::query(sql).execute(&platform.pool).await.unwrap();
 
@@ -464,9 +463,9 @@ async fn a_creation_that_outlives_the_api_is_settled_as_allowed() {
             format!("DELETE FROM audit.entries WHERE id = '{id}'"),
             format!(
                 "INSERT INTO provisioning.pending_creations
-                     (id, action, team_id, project_id, project_name, service_kind, service_name,
+                     (id, action, organization_id, project_id, project_name, service_kind, service_name,
                       cpu_millicores, memory_mib, storage_mib, actor_id, actor_name)
-                 VALUES ('{id}', 'service.create', 'produit-web', 'boutique', 'Boutique',
+                 VALUES ('{id}', 'service.create', 'exemple', 'boutique', 'Boutique',
                          'database', 'a-db', 2000, 4096, 51200, 'lea', 'Léa Martin')"
             ),
         ] {

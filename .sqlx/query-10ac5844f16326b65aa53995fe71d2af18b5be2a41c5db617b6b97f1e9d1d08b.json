@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT who.id, who.name, p.role\n            FROM directory.project_people p\n            JOIN directory.people who ON who.id = p.person_id\n            WHERE p.project_id = $1\n            ORDER BY who.name COLLATE \"und-x-icu\", who.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "role",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "10ac5844f16326b65aa53995fe71d2af18b5be2a41c5db617b6b97f1e9d1d08b"
+}

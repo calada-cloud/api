@@ -44,7 +44,7 @@ impl CaladaUseCase {
         removed.await?.into_result()
     }
 
-    #[transactional(organization, team, quota, creation, directory, audit)]
+    #[transactional(organization, team, project, quota, creation, directory, audit)]
     async fn found_organization(
         &self,
         caller: &Caller,
@@ -53,6 +53,7 @@ impl CaladaUseCase {
         OrganizationLifecycle {
             organizations: organization_repository,
             teams: team_repository,
+            projects: project_repository,
             quotas: quota_repository,
             creations: creation_repository,
             identifiers: directory_repository,
@@ -62,7 +63,7 @@ impl CaladaUseCase {
         .await
     }
 
-    #[transactional(organization, team, quota, creation, directory, audit)]
+    #[transactional(organization, team, project, quota, creation, directory, audit)]
     async fn replace_organization_name(
         &self,
         caller: &Caller,
@@ -72,6 +73,7 @@ impl CaladaUseCase {
         OrganizationLifecycle {
             organizations: organization_repository,
             teams: team_repository,
+            projects: project_repository,
             quotas: quota_repository,
             creations: creation_repository,
             identifiers: directory_repository,
@@ -81,7 +83,7 @@ impl CaladaUseCase {
         .await
     }
 
-    #[transactional(organization, team, quota, creation, directory, audit)]
+    #[transactional(organization, team, project, quota, creation, directory, audit)]
     async fn remove_organization(
         &self,
         caller: &Caller,
@@ -90,6 +92,7 @@ impl CaladaUseCase {
         OrganizationLifecycle {
             organizations: organization_repository,
             teams: team_repository,
+            projects: project_repository,
             quotas: quota_repository,
             creations: creation_repository,
             identifiers: directory_repository,
@@ -198,7 +201,7 @@ impl CaladaUseCase {
         let (organization, role) = found.ok_or(CoreError::NotFound)?;
         may_see_organization(caller, role).into_result()?;
         team_repository
-            .details(TeamSelection::OfOrganization(&organization.id))
+            .details(TeamSelection::OfOrganization(&organization.id), caller)
             .await
     }
 }

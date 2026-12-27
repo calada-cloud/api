@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    DELETE FROM directory.project_people WHERE project_id = $1 AND person_id = $2\n                    RETURNING role\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c33560990ef03b5502b93a6af4cfb7fb0564b796ee63241c78edd74860f609cd"
+}

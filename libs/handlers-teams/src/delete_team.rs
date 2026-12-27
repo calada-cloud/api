@@ -12,11 +12,10 @@ use crate::TeamPath;
     params(("team" = String, Path)),
     security(("bearer" = [])),
     responses(
-        (status = 204, description = "The team and its projects do not exist any more"),
+        (status = 204, description = "The team does not exist any more"),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only owners of the organization delete teams", body = ApiErrorResponse),
         (status = 404, description = "The team does not exist, or the caller cannot see it", body = ApiErrorResponse),
-        (status = 409, description = "A project of the team still has a service, or the data of a deleted one", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]

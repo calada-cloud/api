@@ -97,8 +97,7 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
                        COALESCE(SUM(l.storage_mib), 0)::bigint AS storage_mib
                 FROM quotas.limits l
                 JOIN directory.projects p ON p.id = l.project_id
-                JOIN directory.teams t ON t.id = p.team_id
-                WHERE t.organization_id = $1
+                WHERE p.organization_id = $1
             ) AS given
             WHERE o.organization_id = $1
             RETURNING (o.cpu_millicores >= given.cpu_millicores
@@ -117,8 +116,9 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
             return Ok(());
         }
         let organization = &entry.organization.id;
-        let problem = format!("The quota of {organization} is under what its projects received.");
-        Err(CoreError::invalid("organizations", problem))
+        Err(refusal(format!(
+            "The quota of {organization} is under what its projects received."
+        )))
     }
 
     async fn save(&mut self, entry: &DirectoryTeam) -> Result<(), CoreError> {
@@ -135,10 +135,11 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
-        sqlx::query!(
+        let saved = sqlx::query!(
             r#"
             INSERT INTO directory.teams (id, organization_id, name) VALUES ($1, $2, $3)
-            ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, name = excluded.name
+            ON CONFLICT (id) DO UPDATE SET name = excluded.name
+            WHERE teams.organization_id = excluded.organization_id
             "#,
             team,
             entry.team.organization.id.as_str(),
@@ -147,12 +148,16 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
+        if saved.rows_affected() == 0 {
+            return Err(refusal(format!(
+                "The team {team} is in another organization."
+            )));
+        }
 
-        let (mut ids, mut names, mut roles) = (Vec::new(), Vec::new(), Vec::new());
-        for (person, role) in &entry.members {
+        let (mut ids, mut names) = (Vec::new(), Vec::new());
+        for person in &entry.members {
             ids.push(person.id.to_string());
             names.push(person.name.clone());
-            roles.push(role.as_str().to_owned());
         }
         sqlx::query!(
             r#"
@@ -167,13 +172,12 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .map_err(map_sqlx_error)?;
         sqlx::query!(
             r#"
-            INSERT INTO directory.members (team_id, person_id, role)
-            SELECT $1, * FROM unnest($2::text[], $3::text[])
-            ON CONFLICT (team_id, person_id) DO UPDATE SET role = excluded.role
+            INSERT INTO directory.members (team_id, person_id)
+            SELECT $1, person_id FROM unnest($2::text[]) AS person_id
+            ON CONFLICT (team_id, person_id) DO NOTHING
             "#,
             team,
             &ids,
-            &roles,
         )
         .execute(&mut ***tx)
         .await
@@ -192,61 +196,108 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
         .await
         .map_err(map_sqlx_error)?;
 
-        drop(tx);
-        for project in &entry.projects {
-            self.save_project(&entry.team.id, project).await?;
+        Ok(())
+    }
+
+    async fn save_project(
+        &mut self,
+        organization: &Identifier,
+        project: &DirectoryProject,
+    ) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        let id = &project.id;
+        sqlx::query!(
+            "SELECT id FROM directory.projects WHERE id = $1 AND organization_id = $2 FOR UPDATE",
+            id.as_str(),
+            organization.as_str(),
+        )
+        .fetch_optional(&mut ***tx)
+        .await
+        .map_err(map_sqlx_error)?
+        .ok_or_else(|| {
+            refusal(format!(
+                "{organization} has no project {id}. Create it first."
+            ))
+        })?;
+        if let Some(quota) = project.quota {
+            sqlx::query!(
+                r#"
+                INSERT INTO quotas.limits (project_id, cpu_millicores, memory_mib, storage_mib)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (project_id) DO UPDATE SET cpu_millicores = excluded.cpu_millicores,
+                    memory_mib = excluded.memory_mib, storage_mib = excluded.storage_mib
+                "#,
+                id.as_str(),
+                quota.cpu_millicores,
+                quota.memory_mib,
+                quota.storage_mib,
+            )
+            .execute(&mut ***tx)
+            .await
+            .map_err(map_sqlx_error)?;
+        }
+        if let Some((resource, amount)) = project.database_maximum {
+            sqlx::query!(
+                r#"
+                INSERT INTO quotas.rules (project_id, service_kind, mode, maximum_resource, maximum_amount)
+                VALUES ($1, 'database', 'limited', $2, $3)
+                ON CONFLICT (project_id, service_kind) DO UPDATE SET mode = excluded.mode,
+                    maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
+                "#,
+                id.as_str(),
+                resource.as_str(),
+                amount,
+            )
+            .execute(&mut ***tx)
+            .await
+            .map_err(map_sqlx_error)?;
+        }
+        for (team, role) in &project.teams {
+            let saved = sqlx::query!(
+                r#"
+                INSERT INTO directory.project_teams (project_id, team_id, role)
+                SELECT $1, id, $3 FROM directory.teams WHERE id = $2 AND organization_id = $4
+                ON CONFLICT (project_id, team_id) DO UPDATE SET role = excluded.role
+                "#,
+                id.as_str(),
+                team.as_str(),
+                role.as_str(),
+                organization.as_str(),
+            )
+            .execute(&mut ***tx)
+            .await
+            .map_err(map_sqlx_error)?;
+            if saved.rows_affected() == 0 {
+                return Err(refusal(format!("{organization} has no team {team}.")));
+            }
+        }
+        for (person, role) in &project.people {
+            let saved = sqlx::query!(
+                r#"
+                INSERT INTO directory.project_people (project_id, person_id, role)
+                SELECT $1, person_id, $3 FROM directory.organization_members
+                WHERE person_id = $2 AND organization_id = $4
+                FOR SHARE
+                ON CONFLICT (project_id, person_id) DO UPDATE SET role = excluded.role
+                "#,
+                id.as_str(),
+                person.as_str(),
+                role.as_str(),
+                organization.as_str(),
+            )
+            .execute(&mut ***tx)
+            .await
+            .map_err(map_sqlx_error)?;
+            if saved.rows_affected() == 0 {
+                return Err(refusal(format!("{organization} has no member {person}.")));
+            }
         }
         Ok(())
     }
 }
 
-impl PgDirectoryRepository<'_> {
-    async fn save_project(
-        &mut self,
-        team: &Identifier,
-        project: &DirectoryProject,
-    ) -> Result<(), CoreError> {
-        let mut tx = self.tx.lock().await;
-        let saved = sqlx::query!(
-            r#"
-            INSERT INTO quotas.limits (project_id, cpu_millicores, memory_mib, storage_mib)
-            SELECT id, $3, $4, $5 FROM directory.projects WHERE id = $1 AND team_id = $2
-            ON CONFLICT (project_id) DO UPDATE SET cpu_millicores = excluded.cpu_millicores,
-                memory_mib = excluded.memory_mib, storage_mib = excluded.storage_mib
-            "#,
-            project.id.as_str(),
-            team.as_str(),
-            project.quota.cpu_millicores,
-            project.quota.memory_mib,
-            project.quota.storage_mib,
-        )
-        .execute(&mut ***tx)
-        .await
-        .map_err(map_sqlx_error)?;
-        if saved.rows_affected() == 0 {
-            let id = &project.id;
-            let problem = format!("The team {team} has no project {id}. Create it first.");
-            return Err(CoreError::invalid("organizations", problem));
-        }
-        let Some((resource, amount)) = project.database_maximum else {
-            return Ok(());
-        };
-        sqlx::query!(
-            r#"
-            INSERT INTO quotas.rules (project_id, service_kind, mode, maximum_resource, maximum_amount)
-            VALUES ($1, 'database', 'limited', $2, $3)
-            ON CONFLICT (project_id, service_kind) DO UPDATE SET mode = excluded.mode,
-                maximum_resource = excluded.maximum_resource, maximum_amount = excluded.maximum_amount
-            "#,
-            project.id.as_str(),
-            resource.as_str(),
-            amount,
-        )
-        .execute(&mut ***tx)
-        .await
-        .map(|_| ())
-        .map_err(map_sqlx_error)
-    }
+fn refusal(problem: String) -> CoreError {
+    CoreError::invalid("organizations", problem)
 }
 
 fn identifier(id: String) -> Result<Identifier, CoreError> {
@@ -267,9 +318,6 @@ impl IdentifierRepository for PgDirectoryRepository<'_> {
             SELECT id AS "id!", name AS "name!" FROM directory.organizations WHERE $1 = 'organization'
             UNION ALL
             SELECT id, name FROM directory.teams WHERE $1 = 'team'
-            UNION ALL
-            SELECT new_team_id, new_team_name FROM provisioning.pending_creations
-            WHERE $1 = 'team' AND new_team_id IS NOT NULL
             UNION ALL
             SELECT id, name FROM directory.projects WHERE $1 = 'project'
             UNION ALL

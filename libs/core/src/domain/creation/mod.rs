@@ -8,7 +8,7 @@ use super::{
     identifier::Identifier,
     person::Person,
     resources::Resources,
-    team::Team,
+    team::Organization,
 };
 
 /// Written before Kubernetes is asked, and removed with the audit entry once the outcome is known.
@@ -16,7 +16,7 @@ use super::{
 pub struct PendingCreation {
     pub id: Uuid,
     pub actor: Person,
-    pub team: Team,
+    pub organization: Organization,
     pub project: ProjectRef,
     pub subject: Subject,
     pub changes: Vec<Change>,
@@ -26,15 +26,7 @@ pub struct PendingCreation {
 pub enum Subject {
     /// With the quota it starts with
     Project(Resources),
-    /// With its first project
-    Team(Founding),
     Database(PendingDatabase),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Founding {
-    pub owner: Person,
-    pub quota: Resources,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,32 +41,26 @@ impl PendingCreation {
     pub fn action(&self) -> AuditAction {
         match &self.subject {
             Subject::Project(_) => AuditAction::ProjectCreate,
-            Subject::Team(_) => AuditAction::TeamCreate,
             Subject::Database(database) if database.restored => AuditAction::ServiceRestore,
             Subject::Database(_) => AuditAction::ServiceCreate,
         }
     }
 
     pub fn audit_entry(&self, outcome: AuditOutcome) -> AuditEntry<'_> {
-        let (team, project, database) = match &self.subject {
-            Subject::Project(_) => (Some(&self.team), Some(&self.project), None),
-            Subject::Team(_) => {
-                let created = outcome == AuditOutcome::Allowed;
-                (created.then_some(&self.team), None, None)
-            }
-            Subject::Database(database) => (
-                Some(&self.team),
-                Some(&self.project),
-                Some(database.name.as_str()),
-            ),
+        let database = match &self.subject {
+            Subject::Project(_) => None,
+            Subject::Database(database) => Some(database.name.as_str()),
         };
+        // The identifier of a project that was not created may be the one of somebody else's project.
+        let created = outcome == AuditOutcome::Allowed;
+        let project = (created || database.is_some()).then_some(&self.project);
         AuditEntry {
             id: self.id,
             actor: &self.actor,
             action: self.action(),
             outcome,
-            organization: Some(&self.team.organization),
-            team,
+            organization: Some(&self.organization),
+            team: None,
             project,
             database,
             beneficiary: None,

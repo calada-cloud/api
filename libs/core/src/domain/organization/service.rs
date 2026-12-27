@@ -7,19 +7,19 @@ use crate::domain::{
         AuditAction, AuditEntry, AuditOutcome, AuditedBeneficiary, Change, MembershipChange,
         ports::AuditRepository,
     },
-    creation::{Decision, ProjectRef},
+    creation::Decision,
     identifier::Identifier,
     person::{Caller, Person, PersonId, ports::PersonRepository},
-    project::{Project, ports::ProjectRepository},
+    project::{
+        Project,
+        ports::{Holder, ProjectRepository},
+    },
     service::{
         Database, DatabasePatch,
         access::{Beneficiary, BeneficiaryKind},
         ports::{ChangeFailure, Databases},
     },
-    team::{
-        Access, Organization, Role, Team, check_owner_remains, ports::TeamRepository,
-        service::role_changes,
-    },
+    team::{Access, Organization, ports::TeamRepository, service::role_changes},
 };
 
 const ATTEMPTS: usize = 5;
@@ -70,6 +70,9 @@ where
             let organization = &target.organization.id;
             let current = self.organizations.lock_member(organization, person).await?;
             let before = current.map(OrganizationRole::as_str);
+            if current.is_none() {
+                return Ok(Decision::Refused(CoreError::NotFound));
+            }
             changes = role_changes(before, Some(role.as_str()));
             self.organizations
                 .set_member(organization, person, role)
@@ -132,14 +135,7 @@ where
             return Ok(Err(CoreError::NotFound));
         };
         let access = may_change_members(caller, role, person);
-        let member = match self.people.find(person).await? {
-            Some(member) => member,
-            None if access == Access::Granted => return Ok(Err(CoreError::NotFound)),
-            None => Person {
-                id: person.clone(),
-                name: person.to_string(),
-            },
-        };
+        let member = self.people.named(person).await?;
         Ok(Ok(Target {
             organization,
             member,
@@ -154,28 +150,32 @@ where
     ) -> Result<Result<(), CoreError>, CoreError> {
         let organization = &departure.change.organization.id;
         let person = &departure.change.member.id;
-        let mut teams = self.teams.list().await?;
-        teams.retain(|team| team.organization.id == *organization);
-        teams.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
-        let held = match self.lock_teams_of(&teams, person).await? {
-            Ok(held) => held,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
         let current = self.organizations.lock_member(organization, person).await?;
         let mut projects = self.projects.every().await?;
-        projects.retain(|project| project.team.organization.id == *organization);
+        projects.retain(|project| project.organization.id == *organization);
         if let Err(cause) = self.revoke_accesses(departure, &projects).await? {
             return Ok(Err(cause));
         }
-        for (team, role) in held {
-            self.teams.remove_member(&team.id, person).await?;
+        let teams = self.teams.remove_from_every_team(organization, person);
+        for team in teams.await? {
+            let action = AuditAction::MemberRemove;
+            let entry = departure
+                .change
+                .entry(action, Some(&team), AuditOutcome::Allowed, &[]);
+            self.audit.append(&entry).await?;
+        }
+        let roles = self
+            .projects
+            .remove_roles(organization, Holder::Person(person));
+        for (project, role) in roles.await? {
             let changes = role_changes(Some(role.as_str()), None);
-            let entry = departure.change.entry(
-                AuditAction::MemberRemove,
-                Some(team),
-                AuditOutcome::Allowed,
-                &changes,
-            );
+            let action = AuditAction::ProjectRoleRemove;
+            let entry = AuditEntry {
+                project: Some(&project),
+                ..departure
+                    .change
+                    .entry(action, None, AuditOutcome::Allowed, &changes)
+            };
             self.audit.append(&entry).await?;
         }
         if current.is_some() {
@@ -185,27 +185,6 @@ where
         }
         *changes = role_changes(current.map(OrganizationRole::as_str), None);
         Ok(Ok(()))
-    }
-
-    async fn lock_teams_of<'t>(
-        &mut self,
-        teams: &'t [Team],
-        person: &PersonId,
-    ) -> Result<Result<Vec<(&'t Team, Role)>, CoreError>, CoreError> {
-        let mut held = Vec::new();
-        for team in teams {
-            self.teams.lock(&team.id).await?;
-            let found = self.teams.find(&team.id, person).await?;
-            let Some(role) = found.and_then(|(_, role)| role) else {
-                continue;
-            };
-            let another_owner = self.teams.has_other_owner(&team.id, person).await?;
-            if let Err(refusal) = check_owner_remains(Some(role), None, another_owner) {
-                return Ok(Err(refusal));
-            }
-            held.push((team, role));
-        }
-        Ok(Ok(held))
     }
 
     async fn revoke_accesses(
@@ -265,12 +244,9 @@ where
             actor: departure.change.actor,
             action: AuditAction::AccessRevoke,
             outcome: AuditOutcome::of(result),
-            organization: Some(&project.team.organization),
-            team: Some(&project.team),
-            project: Some(&ProjectRef {
-                id: project.id.clone(),
-                name: project.name.clone(),
-            }),
+            organization: Some(&project.organization),
+            team: None,
+            project: Some(&project.reference()),
             database: Some(database),
             beneficiary: Some(AuditedBeneficiary {
                 beneficiary: &departure.beneficiary,

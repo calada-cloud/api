@@ -37,11 +37,10 @@ fn deleted(recoverable_until: Value) -> Value {
     })
 }
 
-/// Karim's team, with the project Boutique.
+/// With the project Boutique, that Karim shares with Léa and Paul.
 async fn with_boutique(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_project("Boutique").await;
         platform.enlarge("boutique").await;
         test(platform).await;
     })

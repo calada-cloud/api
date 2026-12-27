@@ -172,27 +172,6 @@ impl OrganizationRepository for PgOrganizationRepository<'_> {
         .map_err(invalid_row)
     }
 
-    async fn join(
-        &mut self,
-        organization: &Identifier,
-        person: &PersonId,
-    ) -> Result<bool, CoreError> {
-        let mut tx = self.tx.lock().await;
-        sqlx::query!(
-            r#"
-            INSERT INTO directory.organization_members (organization_id, person_id, role)
-            VALUES ($1, $2, 'member')
-            ON CONFLICT (organization_id, person_id) DO NOTHING
-            "#,
-            organization.as_str(),
-            person.as_str(),
-        )
-        .execute(&mut ***tx)
-        .await
-        .map(|done| done.rows_affected() > 0)
-        .map_err(map_sqlx_error)
-    }
-
     async fn set_member(
         &mut self,
         organization: &Identifier,
@@ -202,9 +181,8 @@ impl OrganizationRepository for PgOrganizationRepository<'_> {
         let mut tx = self.tx.lock().await;
         sqlx::query!(
             r#"
-            INSERT INTO directory.organization_members (organization_id, person_id, role)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (organization_id, person_id) DO UPDATE SET role = excluded.role
+            UPDATE directory.organization_members SET role = $3
+            WHERE organization_id = $1 AND person_id = $2
             "#,
             organization.as_str(),
             person.as_str(),

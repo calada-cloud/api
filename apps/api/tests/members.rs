@@ -2,9 +2,8 @@
 
 mod support;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use calada_core::testing::Failure;
-use futures::future::join_all;
 use serde_json::{Value, json};
 use support::{Platform, import, teams, with_platform};
 
@@ -27,18 +26,12 @@ async fn with_an_owner(test: impl AsyncFnOnce(Platform)) {
 
 async fn with_databases(test: impl AsyncFnOnce(Platform)) {
     with_an_owner(async |platform| {
-        for (who, team, name, project, database) in [
-            (
-                "karim",
-                "produit-web",
-                "Boutique",
-                "boutique",
-                "boutique-db",
-            ),
-            ("samira", "donnees", "Stats", "stats", "stats-db"),
+        platform.open_project("Boutique").await;
+        platform.create_project("samira", "Stats").await;
+        for (who, project, database) in [
+            ("karim", "boutique", "boutique-db"),
+            ("samira", "stats", "stats-db"),
         ] {
-            let request = json!({"team": team, "name": name});
-            platform.post(who, "/projects", request).await;
             let request = json!({
                 "kind": "database", "name": database, "version": "18",
                 "resources": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"},
@@ -68,6 +61,10 @@ fn of(members: &str, person: &str) -> String {
     format!("{members}/{person}")
 }
 
+async fn add(platform: &Platform, who: &str, path: &str) -> StatusCode {
+    platform.send(who, Method::PUT, path, None).await.0
+}
+
 async fn set(platform: &Platform, who: &str, path: &str, role: &str) -> (StatusCode, Value) {
     platform.put(who, path, json!({ "role": role })).await
 }
@@ -78,10 +75,11 @@ fn role_change(before: Value, after: Value) -> Value {
 
 async fn entries(platform: &Platform) -> Vec<Value> {
     let sql = "SELECT jsonb_build_object('actor', actor_id, 'action', action, 'outcome', outcome,
-                   'organization', organization_id, 'team', team_id, 'member', member_id,
+                   'organization', organization_id, 'team', team_id, 'project', project_id,
+                   'member', member_id,
                    'changes', changes, 'error', error->>'code')
                FROM audit.entries
-               WHERE action LIKE '%member.%' ORDER BY at, id";
+               WHERE action LIKE '%member.%' OR action LIKE 'project_role.%' ORDER BY at, id";
     sqlx::query_scalar(sql)
         .fetch_all(&platform.pool)
         .await
@@ -98,12 +96,12 @@ async fn revocations(platform: &Platform) -> Vec<Value> {
 fn entry(actor: &str, action: &str, team: Value, member: &str, changes: Value) -> Value {
     json!({
         "actor": actor, "action": action, "outcome": "allowed", "organization": "exemple",
-        "team": team, "member": member, "changes": changes, "error": null,
+        "team": team, "project": null, "member": member, "changes": changes, "error": null,
     })
 }
 
-async fn team_roles(platform: &Platform, person: &str) -> Vec<String> {
-    let sql = "SELECT team_id || ':' || role FROM directory.members
+async fn teams_of(platform: &Platform, person: &str) -> Vec<String> {
+    let sql = "SELECT team_id FROM directory.members
                WHERE person_id = $1 ORDER BY team_id";
     let query = sqlx::query_scalar(sql).bind(person);
     query.fetch_all(&platform.pool).await.unwrap()
@@ -127,37 +125,37 @@ fn named(kind: &str, name: &str) -> Value {
 }
 
 #[tokio::test]
-async fn an_owner_adds_a_developer_makes_them_a_viewer_then_removes_them() {
-    with_platform(async |platform| {
+async fn an_owner_of_the_organization_adds_someone_to_a_team_then_removes_them() {
+    with_an_owner(async |platform| {
         let samira = of(WEB, "samira");
-        for role in ["developer", "viewer", "viewer"] {
-            let (status, _) = set(&platform, "karim", &samira, role).await;
-            assert_eq!(status, StatusCode::NO_CONTENT);
+        for _ in 0..2 {
+            assert_eq!(
+                add(&platform, "olivia", &samira).await,
+                StatusCode::NO_CONTENT
+            );
         }
         assert_eq!(
-            team_roles(&platform, "samira").await,
-            ["donnees:owner", "produit-web:viewer"]
+            teams_of(&platform, "samira").await,
+            ["donnees", "produit-web"]
         );
-        let (status, _) = platform.delete("karim", &samira).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(team_roles(&platform, "samira").await, ["donnees:owner"]);
+        for _ in 0..2 {
+            let (status, _) = platform.delete("marc", &samira).await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+        }
+        assert_eq!(teams_of(&platform, "samira").await, ["donnees"]);
         assert_eq!(
             organization_role(&platform, "samira").await.as_deref(),
             Some("member")
         );
 
-        let web = || json!("produit-web");
-        let made = |action, changes| entry("karim", action, web(), "samira", changes);
+        let made = |actor, action| entry(actor, action, json!("produit-web"), "samira", json!([]));
         assert_eq!(
             entries(&platform).await,
             [
-                made("member.set", role_change(Value::Null, json!("developer"))),
-                made(
-                    "member.set",
-                    role_change(json!("developer"), json!("viewer"))
-                ),
-                made("member.set", json!([])),
-                made("member.remove", role_change(json!("viewer"), Value::Null)),
+                made("olivia", "member.set"),
+                made("olivia", "member.set"),
+                made("marc", "member.remove"),
+                made("marc", "member.remove"),
             ]
         );
     })
@@ -165,123 +163,45 @@ async fn an_owner_adds_a_developer_makes_them_a_viewer_then_removes_them() {
 }
 
 #[tokio::test]
-async fn someone_added_to_a_team_joins_its_organization() {
+async fn someone_outside_the_organization_does_not_enter_through_a_team() {
     with_an_owner(async |platform| {
         sign_in(&platform, "tom", "Tom Nguyen").await;
-        let (status, _) = set(&platform, "olivia", &of(WEB, "tom"), "developer").await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(
-            organization_role(&platform, "tom").await.as_deref(),
-            Some("member")
-        );
-        assert_eq!(
-            entries(&platform).await,
-            [
-                entry(
-                    "olivia",
-                    "organization_member.set",
-                    Value::Null,
-                    "tom",
-                    role_change(Value::Null, json!("member"))
-                ),
-                entry(
-                    "olivia",
-                    "member.set",
-                    json!("produit-web"),
-                    "tom",
-                    role_change(Value::Null, json!("developer"))
-                ),
-            ]
-        );
-        let (status, log) = platform
-            .get("olivia", "/organizations/exemple/audit-log")
-            .await;
-        assert_eq!(status, StatusCode::OK);
-        for item in log["items"].as_array().unwrap() {
-            assert_eq!(item["member"], json!({"id": "tom", "name": "Tom Nguyen"}));
+        for person in ["tom", "nobody"] {
+            for path in [of(WEB, person), of(EXEMPLE, person)] {
+                let (status, _) = match path.starts_with(WEB) {
+                    true => platform.send("olivia", Method::PUT, &path, None).await,
+                    false => set(&platform, "olivia", &path, "member").await,
+                };
+                assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            }
+            assert_eq!(organization_role(&platform, person).await, None);
+            assert!(teams_of(&platform, person).await.is_empty());
         }
+        assert!(entries(&platform).await.is_empty());
     })
     .await;
 }
 
 #[tokio::test]
-async fn a_team_always_has_an_owner() {
-    with_platform(async |platform| {
-        let karim = of(WEB, "karim");
-        let (status, body) = set(&platform, "karim", &karim, "developer").await;
-        assert_eq!(
-            (status, &body["code"]),
-            (StatusCode::CONFLICT, &json!("last_owner"))
-        );
-        let (status, body) = platform.delete("marc", &karim).await;
-        assert_eq!(
-            (status, &body["code"]),
-            (StatusCode::CONFLICT, &json!("last_owner"))
-        );
-        assert_eq!(team_roles(&platform, "karim").await, ["produit-web:owner"]);
-        let entries = entries(&platform).await;
-        assert_eq!(entries.len(), 2);
-        assert!(
-            entries
-                .iter()
-                .all(|entry| entry["outcome"] == "refused" && entry["error"] == "last_owner")
-        );
-
-        let (status, _) = set(&platform, "karim", &karim, "owner").await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        set(&platform, "karim", &of(WEB, "lea"), "owner").await;
-        let (status, _) = platform.delete("karim", &karim).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn two_owners_cannot_leave_a_team_at_once() {
-    with_platform(async |platform| {
-        for _ in 0..5 {
-            set(&platform, "marc", &of(WEB, "karim"), "owner").await;
-            set(&platform, "marc", &of(WEB, "lea"), "owner").await;
-            let (karim, lea) = (of(WEB, "karim"), of(WEB, "lea"));
-            let answers = join_all([
-                platform.delete("marc", &karim),
-                platform.delete("marc", &lea),
-            ])
-            .await;
-            let mut statuses = answers.iter().map(|answer| answer.0).collect::<Vec<_>>();
-            statuses.sort();
-            assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn only_owners_change_the_members_of_a_team() {
-    with_platform(async |platform| {
+async fn only_owners_of_the_organization_change_the_members_of_a_team() {
+    with_an_owner(async |platform| {
         sign_in(&platform, "tom", "Tom Nguyen").await;
         for (who, expected) in [
-            ("lea", StatusCode::FORBIDDEN),
-            ("paul", StatusCode::FORBIDDEN),
+            ("karim", StatusCode::FORBIDDEN),
             ("samira", StatusCode::FORBIDDEN),
             ("tom", StatusCode::NOT_FOUND),
         ] {
             let path = of(WEB, "paul");
-            let (status, _) = set(&platform, who, &path, "owner").await;
-            assert_eq!(status, expected, "{who}");
+            assert_eq!(add(&platform, who, &path).await, expected, "{who}");
             assert_eq!(platform.delete(who, &path).await.0, expected, "{who}");
         }
-        assert_eq!(team_roles(&platform, "paul").await, ["produit-web:viewer"]);
+        assert_eq!(teams_of(&platform, "paul").await, ["produit-web"]);
         let entries = entries(&platform).await;
-        assert_eq!(entries.len(), 8);
-        assert_eq!(entries[7]["actor"], "tom");
+        assert_eq!(entries.len(), 6);
+        assert_eq!(entries[5]["actor"], "tom");
         assert!(entries.iter().all(|entry| entry["outcome"] == "refused"
             && entry["error"] == "forbidden"
             && entry["member"] == "paul"));
-        assert_eq!(
-            entries[0]["changes"],
-            role_change(Value::Null, json!("owner"))
-        );
     })
     .await;
 }
@@ -311,22 +231,19 @@ async fn only_owners_of_an_organization_change_its_members() {
             Some("member")
         );
 
-        let (status, _) = set(&platform, "olivia", &of(EXEMPLE, "tom"), "member").await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = set(&platform, "olivia", &of(EXEMPLE, "tom"), "owner").await;
+        let (status, _) = set(&platform, "olivia", &of(EXEMPLE, "paul"), "owner").await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            organization_role(&platform, "tom").await.as_deref(),
+            organization_role(&platform, "paul").await.as_deref(),
             Some("owner")
         );
-        assert!(team_roles(&platform, "tom").await.is_empty());
         assert_eq!(
-            entries(&platform).await[7],
+            entries(&platform).await[6],
             entry(
                 "olivia",
                 "organization_member.set",
                 Value::Null,
-                "tom",
+                "paul",
                 role_change(json!("member"), json!("owner"))
             )
         );
@@ -360,7 +277,7 @@ async fn an_owner_of_an_organization_cannot_change_their_own_place_in_it() {
 async fn removing_someone_from_a_team_keeps_them_in_the_organization_with_their_accesses() {
     with_databases(async |platform| {
         let before = accesses(&platform, "boutique");
-        let (status, _) = platform.delete("karim", &of(WEB, "lea")).await;
+        let (status, _) = platform.delete("olivia", &of(WEB, "lea")).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(accesses(&platform, "boutique"), before);
         assert_eq!(
@@ -374,11 +291,11 @@ async fn removing_someone_from_a_team_keeps_them_in_the_organization_with_their_
 #[tokio::test]
 async fn someone_who_leaves_an_organization_keeps_nothing_in_it() {
     with_databases(async |platform| {
-        set(&platform, "olivia", &of(DATA, "lea"), "developer").await;
+        add(&platform, "olivia", &of(DATA, "lea")).await;
         let (status, _) = platform.delete("olivia", &of(EXEMPLE, "lea")).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
 
-        assert!(team_roles(&platform, "lea").await.is_empty());
+        assert!(teams_of(&platform, "lea").await.is_empty());
         assert_eq!(organization_role(&platform, "lea").await, None);
         let kept = json!([named("User", "paul"), named("Group", "lea")]);
         assert_eq!(accesses(&platform, "boutique"), kept);
@@ -386,73 +303,63 @@ async fn someone_who_leaves_an_organization_keeps_nothing_in_it() {
 
         let revoked = revocations(&platform).await;
         assert_eq!(revoked.len(), 2);
-        for (entry, (team, project, service)) in revoked.iter().zip([
-            ("produit-web", "boutique", "boutique-db"),
-            ("donnees", "stats", "stats-db"),
-        ]) {
+        for (entry, (project, service)) in revoked
+            .iter()
+            .zip([("boutique", "boutique-db"), ("stats", "stats-db")])
+        {
             assert_eq!(
                 *entry,
                 json!({
                     "actor": "olivia", "action": "access.revoke", "outcome": "allowed",
-                    "team": team, "project": project, "service": service, "error": null,
+                    "team": null, "project": project, "service": service, "error": null,
                     "changes": role_change(json!("read"), Value::Null),
                     "beneficiary": "Léa Martin",
                 })
             );
         }
-        let left = |action, team, before| {
-            entry(
-                "olivia",
-                action,
-                team,
-                "lea",
-                role_change(before, Value::Null),
-            )
-        };
+        let left = |action, team, changes| entry("olivia", action, team, "lea", changes);
+        let mut role = left(
+            "project_role.remove",
+            Value::Null,
+            role_change(json!("developer"), Value::Null),
+        );
+        role["project"] = json!("boutique");
         assert_eq!(
             entries(&platform).await[1..],
             [
-                left("member.remove", json!("donnees"), json!("developer")),
-                left("member.remove", json!("produit-web"), json!("developer")),
-                left("organization_member.remove", Value::Null, json!("member")),
+                left("member.remove", json!("donnees"), json!([])),
+                left("member.remove", json!("produit-web"), json!([])),
+                role,
+                left(
+                    "organization_member.remove",
+                    Value::Null,
+                    role_change(json!("member"), Value::Null)
+                ),
             ]
+        );
+        assert_eq!(
+            platform.get("lea", "/projects/boutique").await.0,
+            StatusCode::NOT_FOUND
         );
     })
     .await;
 }
 
 #[tokio::test]
-async fn the_only_owner_of_a_team_stays_in_the_organization() {
+async fn the_only_owner_of_a_project_can_leave_and_the_project_stays() {
     with_databases(async |platform| {
-        set(&platform, "olivia", &of(DATA, "karim"), "viewer").await;
-        let path = format!("{BOUTIQUE}/access/User/karim");
-        platform.put("marc", &path, json!({"role": "admin"})).await;
-        let before = accesses(&platform, "boutique");
-
-        let (status, body) = platform.delete("olivia", &of(EXEMPLE, "karim")).await;
+        let (status, _) = platform.delete("olivia", &of(EXEMPLE, "karim")).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            (status, &body["code"]),
-            (StatusCode::CONFLICT, &json!("last_owner"))
+            platform.get("karim", "/projects/boutique").await.0,
+            StatusCode::NOT_FOUND
         );
-        assert_eq!(accesses(&platform, "boutique"), before);
+        let (status, project) = platform.get("olivia", "/projects/boutique").await;
         assert_eq!(
-            team_roles(&platform, "karim").await,
-            ["donnees:viewer", "produit-web:owner"]
+            (status, &project["role"]),
+            (StatusCode::OK, &json!("owner"))
         );
-        assert_eq!(
-            organization_role(&platform, "karim").await.as_deref(),
-            Some("member")
-        );
-        assert!(revocations(&platform).await.is_empty());
-        let refused = &entries(&platform).await[1];
-        assert_eq!(
-            (&refused["action"], &refused["outcome"], &refused["error"]),
-            (
-                &json!("organization_member.remove"),
-                &json!("refused"),
-                &json!("last_owner")
-            )
-        );
+        assert_eq!(platform.get("lea", BOUTIQUE).await.0, StatusCode::OK);
     })
     .await;
 }
@@ -468,9 +375,10 @@ async fn a_removal_that_the_platform_interrupts_can_be_finished() {
             organization_role(&platform, "lea").await.as_deref(),
             Some("member")
         );
+        assert_eq!(teams_of(&platform, "lea").await, ["produit-web"]);
         assert_eq!(
-            team_roles(&platform, "lea").await,
-            ["produit-web:developer"]
+            platform.get("lea", "/projects/boutique").await.0,
+            StatusCode::OK
         );
         assert_eq!(entries(&platform).await[0]["outcome"], "failed");
 
@@ -526,18 +434,25 @@ async fn removing_someone_who_is_not_a_member_succeeds() {
 async fn what_does_not_exist_is_not_found() {
     with_an_owner(async |platform| {
         for path in [
-            of(WEB, "nobody"),
-            of(EXEMPLE, "nobody"),
             of("/teams/nothing/members", "lea"),
-            of("/organizations/nothing/members", "lea"),
             of("/teams/Nothing/members", "lea"),
             of(WEB, "%20"),
         ] {
-            let (status, _) = set(&platform, "marc", &path, "owner").await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(
+                add(&platform, "marc", &path).await,
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
             let (status, _) = platform.delete("marc", &path).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
         }
+        let path = of("/organizations/nothing/members", "lea");
+        let (status, _) = set(&platform, "marc", &path, "owner").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            platform.delete("marc", &path).await.0,
+            StatusCode::NOT_FOUND
+        );
         assert!(entries(&platform).await.is_empty());
     })
     .await;
@@ -546,11 +461,9 @@ async fn what_does_not_exist_is_not_found() {
 #[tokio::test]
 async fn a_malformed_role_is_refused() {
     with_platform(async |platform| {
-        for (path, role) in [(of(WEB, "lea"), "member"), (of(EXEMPLE, "lea"), "viewer")] {
-            let (status, body) = set(&platform, "marc", &path, role).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
-            assert_eq!(body["details"]["fields"][0]["path"], "/role");
-        }
+        let (status, body) = set(&platform, "marc", &of(EXEMPLE, "lea"), "viewer").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["details"]["fields"][0]["path"], "/role");
     })
     .await;
 }

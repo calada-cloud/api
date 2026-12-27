@@ -7,7 +7,7 @@ use super::{
 };
 use crate::domain::{
     audit::{AuditAction, AuditEntry, AuditOutcome, Change, ports::AuditRepository},
-    creation::{Decision, ProjectRef, ports::CreationRepository},
+    creation::{Decision, ports::CreationRepository},
     identifier::Identifier,
     organization::{self, ports::OrganizationRepository},
     person::Caller,
@@ -83,7 +83,7 @@ where
             Err(refusal) => Err(refusal),
         };
         let action = AuditAction::QuotaUpdate;
-        let organization = &project.team.organization;
+        let organization = &project.organization;
         self.record(
             caller,
             organization,
@@ -110,7 +110,7 @@ where
             Err(refusal) => Err(refusal),
         };
         let action = AuditAction::RuleUpdate;
-        let organization = &project.team.organization;
+        let organization = &project.organization;
         self.record(
             caller,
             organization,
@@ -154,7 +154,7 @@ where
         let person = &caller.person.id;
         let found = self
             .organizations
-            .find(&project.team.organization.id, person)
+            .find(&project.organization.id, person)
             .await?;
         let organization_role = found.and_then(|(_, role)| role);
         Ok(may_change_quotas(caller, project.role, organization_role).into_result())
@@ -166,7 +166,7 @@ where
         limit: Resources,
         changes: &mut Vec<Change>,
     ) -> Result<ProjectQuota, CoreError> {
-        let organization = &project.team.organization;
+        let organization = &project.organization;
         let shared = self.quotas.lock_organization(&organization.id).await?;
         self.quotas.lock_every_limit().await?;
         let current = self.quotas.lock(&project.id).await?.quota;
@@ -205,7 +205,7 @@ where
             check_growth(added, capacity.minus(every), "The platform")?;
         }
         let mut projects = self.projects.every().await?;
-        projects.retain(|project| project.team.organization.id == organization.id);
+        projects.retain(|project| project.organization.id == organization.id);
         let projects = project_quotas(
             projects,
             &mut self.quotas,
@@ -247,10 +247,7 @@ where
         changes: &[Change],
         result: Result<R, CoreError>,
     ) -> Result<Decision<R>, CoreError> {
-        let project = project.map(|project| ProjectRef {
-            id: project.id.clone(),
-            name: project.name.clone(),
-        });
+        let project = project.map(Project::reference);
         let entry = AuditEntry {
             id: Uuid::now_v7(),
             actor: &caller.person,

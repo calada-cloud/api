@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT m.team_id, p.id, p.name\n            FROM directory.members m\n            JOIN directory.people p ON p.id = m.person_id\n            WHERE m.team_id = ANY ($1)\n            ORDER BY p.name COLLATE \"und-x-icu\", p.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "team_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f68c7b39d307abfb23f1708a9d1ec1f042e8e427b98856f60a3a17a97b33a8c5"
+}
