@@ -259,6 +259,62 @@ async fn only_owners_and_the_infra_team_give_roles() {
 }
 
 #[tokio::test]
+async fn an_owner_who_loses_the_role_meanwhile_does_not_take_it_back() {
+    const LOCK: &str = "SELECT id FROM directory.projects WHERE id = 'boutique' FOR UPDATE";
+    const LEAVE: &str = "DELETE FROM directory.project_people WHERE person_id = 'lea'";
+    let of_the_web_team =
+        "INSERT INTO directory.project_teams VALUES ('boutique', 'produit-web', 'owner')";
+    let of_the_organization =
+        "UPDATE directory.organization_members SET role = 'owner' WHERE person_id = 'lea'";
+    let of_their_own = "INSERT INTO directory.project_people VALUES ('boutique', 'lea', 'owner')";
+    let cases: [(&str, &[&str]); 5] = [
+        (of_their_own, &[LOCK, LEAVE]),
+        (
+            of_the_web_team,
+            &[LOCK, "DELETE FROM directory.project_teams"],
+        ),
+        (
+            of_the_web_team,
+            &[
+                "SELECT id FROM directory.teams WHERE id = 'produit-web' FOR UPDATE",
+                "DELETE FROM directory.project_teams",
+            ],
+        ),
+        (
+            of_the_web_team,
+            &[
+                "SELECT * FROM directory.organization_members WHERE person_id = 'lea' FOR UPDATE",
+                "DELETE FROM directory.members WHERE person_id = 'lea'",
+            ],
+        ),
+        (
+            of_the_organization,
+            &["UPDATE directory.organization_members SET role = 'member' WHERE person_id = 'lea'"],
+        ),
+    ];
+    for (given, lost) in cases {
+        for target in [person(BOUTIQUE, "lea"), format!("{BOUTIQUE}/teams/donnees")] {
+            with_projects(async |platform| {
+                execute(&platform, &[given]).await;
+                assert_eq!(
+                    role(&platform, "lea", BOUTIQUE).await.as_deref(),
+                    Some("owner")
+                );
+                let request = give(&platform, "lea", &target, "owner");
+                let status = platform.during(lost, request).await;
+                assert_eq!(status, StatusCode::NOT_FOUND, "{lost:?} {target}");
+                assert_eq!(role(&platform, "lea", BOUTIQUE).await, None);
+                assert_eq!(role(&platform, "samira", BOUTIQUE).await, None);
+                let written = entries(&platform, "project_role.set").await;
+                assert_eq!(written.len(), 1);
+                assert_eq!(written[0]["error"], "forbidden");
+            })
+            .await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn every_change_of_a_role_is_written() {
     with_projects(async |platform| {
         let lea = person(BOUTIQUE, "lea");

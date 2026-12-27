@@ -51,6 +51,9 @@ impl PendingCreation {
             Subject::Project(_) => None,
             Subject::Database(database) => Some(database.name.as_str()),
         };
+        // The identifier of a project that was not created may be the one of somebody else's project.
+        let created = outcome == AuditOutcome::Allowed;
+        let project = (created || database.is_some()).then_some(&self.project);
         AuditEntry {
             id: self.id,
             actor: &self.actor,
@@ -58,7 +61,7 @@ impl PendingCreation {
             outcome,
             organization: Some(&self.organization),
             team: None,
-            project: Some(&self.project),
+            project,
             database,
             beneficiary: None,
             member: None,

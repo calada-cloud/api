@@ -179,6 +179,18 @@ impl ProjectRepository for PgProjectRepository<'_> {
         .ok_or(CoreError::NotFound)
     }
 
+    async fn lock_team_roles(&mut self, project: &Identifier) -> Result<(), CoreError> {
+        let mut tx = self.tx.lock().await;
+        sqlx::query!(
+            "SELECT team_id FROM directory.project_teams WHERE project_id = $1 ORDER BY team_id FOR SHARE",
+            project.as_str(),
+        )
+        .fetch_all(&mut ***tx)
+        .await
+        .map(|_| ())
+        .map_err(map_sqlx_error)
+    }
+
     async fn delete(&mut self, project: &Identifier) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
         let project = project.as_str();

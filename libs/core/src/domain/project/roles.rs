@@ -48,11 +48,23 @@ where
         }
         self.projects.lock(&project.id).await?;
         let organization = &project.organization.id;
-        let joined = self.organizations.lock_member(organization, person).await?;
+        // Always in the same order: two owners may change each other's role on two projects at once.
+        let mut both = [&caller.person.id, person];
+        both.sort();
+        let mut joined = None;
+        for id in both {
+            let locked = self.organizations.lock_member(organization, id).await?;
+            if id == person {
+                joined = locked;
+            }
+        }
+        let change = RoleChange::new(caller, &project, None, Some(&member), role);
+        if let Err(refusal) = self.still_manages(caller, &project.id).await? {
+            return self.refuse(change, refusal).await;
+        }
         if role.is_some() && joined.is_none() {
             return Ok(Decision::Refused(CoreError::NotFound));
         }
-        let change = RoleChange::new(caller, &project, None, Some(&member), role);
         self.replace(change, Holder::Person(person)).await
     }
 
@@ -81,8 +93,28 @@ where
         };
         self.projects.lock(&project.id).await?;
         self.teams.lock(&team.id).await?;
+        let organization = &project.organization.id;
+        self.organizations
+            .lock_member(organization, &caller.person.id)
+            .await?;
         let change = RoleChange::new(caller, &project, Some(&team), None, role);
+        if let Err(refusal) = self.still_manages(caller, &project.id).await? {
+            return self.refuse(change, refusal).await;
+        }
         self.replace(change, Holder::Team(&team.id)).await
+    }
+
+    /// Reads the role of the caller again, once the project and their membership are locked: it may have
+    /// been removed in the meantime.
+    async fn still_manages(
+        &mut self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<Result<(), CoreError>, CoreError> {
+        self.projects.lock_team_roles(project).await?;
+        let found = self.projects.find(project, &caller.person.id).await?;
+        let role = found.and_then(|project| project.role);
+        Ok(may_manage(caller, role).into_result())
     }
 
     async fn replace(

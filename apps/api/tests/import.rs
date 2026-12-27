@@ -268,3 +268,25 @@ fn the_example_file_is_valid() {
         assert_eq!(directory.organizations[0].projects.len(), projects);
     }
 }
+
+#[tokio::test]
+async fn an_import_gives_no_role_to_someone_who_is_leaving() {
+    with_platform(async |platform| {
+        platform.open_project("Boutique").await;
+        let file = json!([{"id": "exemple", "name": "Exemple", "teams": [], "projects": [
+            {"id": "boutique", "people": [{"id": "lea", "role": "owner"}]},
+        ]}]);
+        let leave = [
+            "DELETE FROM directory.members WHERE person_id = 'lea'",
+            "DELETE FROM directory.project_people WHERE person_id = 'lea'",
+            "DELETE FROM directory.organization_members WHERE person_id = 'lea'",
+        ];
+        let refusal = platform.during(&leave, refusal(&platform, file)).await;
+        assert!(refusal.contains("exemple has no member lea."), "{refusal}");
+        assert_eq!(
+            platform.get("lea", "/projects/boutique").await.0,
+            axum::http::StatusCode::NOT_FOUND
+        );
+    })
+    .await;
+}

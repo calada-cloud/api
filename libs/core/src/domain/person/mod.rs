@@ -6,7 +6,7 @@ use thiserror::Error;
 
 const ID_MAX_LENGTH: usize = 253;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PersonId(String);
 
 #[derive(Debug, PartialEq, Eq, Error)]

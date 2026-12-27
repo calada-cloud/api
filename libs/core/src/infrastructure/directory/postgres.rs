@@ -277,6 +277,7 @@ impl DirectoryRepository for PgDirectoryRepository<'_> {
                 INSERT INTO directory.project_people (project_id, person_id, role)
                 SELECT $1, person_id, $3 FROM directory.organization_members
                 WHERE person_id = $2 AND organization_id = $4
+                FOR SHARE
                 ON CONFLICT (project_id, person_id) DO UPDATE SET role = excluded.role
                 "#,
                 id.as_str(),

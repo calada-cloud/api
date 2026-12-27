@@ -131,6 +131,7 @@ async fn a_namespace_that_calada_did_not_create_is_never_taken_over() {
         let audit = platform.audit().await;
         assert_eq!(audit.len(), 6);
         assert!(audit.iter().all(|entry| entry["outcome"] == "refused"));
+        assert!(audit.iter().all(|entry| entry["project"] == Value::Null));
         assert_eq!(platform.pending().await, 0);
     })
     .await;

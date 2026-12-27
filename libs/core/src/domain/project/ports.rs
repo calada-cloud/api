@@ -33,6 +33,12 @@ pub trait ProjectRepository: Send {
     /// `NotFound` when the project was deleted.
     fn lock(&mut self, project: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
 
+    /// The roles of the teams on the project stay until the end of the transaction.
+    fn lock_team_roles(
+        &mut self,
+        project: &Identifier,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
     /// With the roles on it. Its quota is deleted first.
     fn delete(
         &mut self,

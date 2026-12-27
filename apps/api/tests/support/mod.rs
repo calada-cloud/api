@@ -2,6 +2,8 @@
 
 pub mod contract;
 
+use std::time::Duration;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -243,6 +245,30 @@ impl Platform {
 
     pub async fn text(&self, sql: &'static str) -> String {
         sqlx::query_scalar(sql).fetch_one(&self.pool).await.unwrap()
+    }
+
+    /// Commits `change` once `waiting` is held by its locks, and gives the answer of `waiting`.
+    pub async fn during<T>(&self, change: &[&str], waiting: impl Future<Output = T>) -> T {
+        let mut tx = self.pool.begin().await.unwrap();
+        for sql in change {
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        }
+        let commit = async {
+            let blocked = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                           WHERE datname = current_database() AND wait_event_type = 'Lock')";
+            for _ in 0..500 {
+                if sqlx::query_scalar(blocked)
+                    .fetch_one(&self.pool)
+                    .await
+                    .unwrap()
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            tx.commit().await.unwrap();
+        };
+        futures::future::join(waiting, commit).await.0
     }
 
     pub async fn pending(&self) -> i64 {
