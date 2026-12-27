@@ -350,11 +350,9 @@ async fn a_team_has_neither_a_quota_nor_rules() {
 }
 
 #[tokio::test]
-async fn a_project_does_not_use_what_another_one_of_its_team_has_left() {
+async fn a_project_does_not_use_what_another_one_has_left() {
     with_a_database(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Atelier"});
-        let (status, _) = platform.post("karim", "/projects", project).await;
-        assert_eq!(status, StatusCode::CREATED);
+        platform.open_project("Atelier").await;
         let request = json!({
             "kind": "database", "name": "atelier-db", "version": "18", "copies": 1,
             "resources": resources("3", "1Gi", "1Gi"),
@@ -378,8 +376,7 @@ async fn a_project_does_not_use_what_another_one_of_its_team_has_left() {
 #[tokio::test]
 async fn the_migration_shares_the_quota_of_a_team_between_its_projects() {
     with_a_database(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Atelier"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_project("Atelier").await;
         let spec = json!({"version": "18", "resources": resources("6", "2Gi", "10Gi")});
         platform.cluster.add_postgres("atelier", "atelier-db", spec);
         let running = platform.cluster.postgres("atelier", "atelier-db");
@@ -389,6 +386,9 @@ async fn the_migration_shares_the_quota_of_a_team_between_its_projects() {
         for sql in [
             "INSERT INTO directory.teams (id, organization_id, name) VALUES ('vide', 'exemple', 'Vide')",
             "INSERT INTO quotas.limits VALUES ('vide', 1000, 1024, 1024)",
+            "UPDATE directory.projects SET team_id = 'produit-web' WHERE id IN ('atelier', 'boutique')",
+            "UPDATE directory.members SET role = 'developer' WHERE team_id = 'produit-web'",
+            "UPDATE quotas.rules SET team_id = 'produit-web' WHERE team_id = 'boutique'",
             "UPDATE quotas.limits SET cpu_millicores = 11001, memory_mib = 32769, storage_mib = 512000
              WHERE team_id = 'produit-web'",
         ] {

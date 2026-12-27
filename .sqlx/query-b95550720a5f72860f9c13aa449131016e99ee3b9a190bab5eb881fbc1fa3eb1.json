@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE directory.organization_members SET role = $3\n            WHERE organization_id = $1 AND person_id = $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b95550720a5f72860f9c13aa449131016e99ee3b9a190bab5eb881fbc1fa3eb1"
+}

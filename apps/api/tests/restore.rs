@@ -28,9 +28,7 @@ fn copy_of(source: &str, at: Option<&str>) -> Value {
 }
 
 async fn add_project(platform: &Platform, name: &str) {
-    let project = json!({"team": "produit-web", "name": name});
-    let (status, _) = platform.post("karim", "/projects", project).await;
-    assert_eq!(status, StatusCode::CREATED);
+    platform.open_project(name).await;
     platform.enlarge(&name.to_lowercase()).await;
 }
 
@@ -287,9 +285,9 @@ async fn a_refused_restore_is_audited_as_a_restore() {
 async fn an_abandoned_restore_is_settled_as_a_restore() {
     with_source("True", async |platform| {
         let sql = "INSERT INTO provisioning.pending_creations
-                (id, action, team_id, project_id, project_name, service_kind, service_name,
+                (id, action, organization_id, project_id, project_name, service_kind, service_name,
                  actor_id, actor_name)
-            VALUES (gen_random_uuid(), 'service.restore', 'produit-web', 'boutique', 'Boutique',
+            VALUES (gen_random_uuid(), 'service.restore', 'exemple', 'boutique', 'Boutique',
                     'database', 'lost-db', 'lea', 'Léa Martin')";
         sqlx::query(sql).execute(&platform.pool).await.unwrap();
         platform.two_minutes_pass().await;

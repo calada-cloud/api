@@ -35,8 +35,7 @@ pub struct Platform {
     app: Router,
 }
 
-/// Karim owns the team Produit web, Léa develops in it and Paul only looks. Samira owns Données.
-/// Marc is in the infra team.
+/// Karim, Léa and Paul are in the team Produit web, Samira in Données. Marc is in the infra team.
 pub async fn with_platform(test: impl AsyncFnOnce(Platform)) {
     with_sign_in(None, test).await;
 }
@@ -86,14 +85,14 @@ pub fn teams() -> Value {
         {
             "id": "produit-web", "name": "Produit web",
             "members": [
-                {"id": "karim", "name": "Karim Haddad", "role": "owner"},
-                {"id": "lea", "name": "Léa Martin", "role": "developer"},
-                {"id": "paul", "name": "Paul Girard", "role": "viewer"},
+                {"id": "karim", "name": "Karim Haddad"},
+                {"id": "lea", "name": "Léa Martin"},
+                {"id": "paul", "name": "Paul Girard"},
             ],
         },
         {
             "id": "donnees", "name": "Données",
-            "members": [{"id": "samira", "name": "Samira Benali", "role": "owner"}],
+            "members": [{"id": "samira", "name": "Samira Benali"}],
         },
     ]}])
 }
@@ -197,17 +196,32 @@ impl Platform {
         (status, serde_json::from_slice(&body).unwrap())
     }
 
-    /// Boutique, of Karim's team, with 16 cores, 32Gi, 500Gi and databases of 16Gi at most.
-    /// Statistiques, of Samira's team, with 8 cores, 64Gi and 1Ti.
+    pub async fn create_project(&self, who: &str, name: &str) -> (StatusCode, Value) {
+        let project = json!({"organization": "exemple", "name": name});
+        self.post(who, "/projects", project).await
+    }
+
+    /// A project that Karim owns, where Léa is a developer and Paul a viewer.
+    pub async fn open_project(&self, name: &str) {
+        let (status, project) = self.create_project("karim", name).await;
+        assert_eq!(status, StatusCode::CREATED);
+        self.share(project["id"].as_str().unwrap()).await;
+    }
+
+    /// Gives a project to Léa and Paul, without any entry in the audit log.
+    pub async fn share(&self, project: &str) {
+        let sql = "INSERT INTO directory.project_people (project_id, person_id, role)
+                   VALUES ($1, 'lea', 'developer'), ($1, 'paul', 'viewer')";
+        let done = sqlx::query(sql).bind(project).execute(&self.pool).await;
+        assert_eq!(done.unwrap().rows_affected(), 2);
+    }
+
+    /// Boutique, shared by Karim, with 16 cores, 32Gi, 500Gi and databases of 16Gi at most.
+    /// Statistiques, of Samira only, with 8 cores, 64Gi and 1Ti.
     pub async fn open_projects(&self) {
-        for (who, team, name) in [
-            ("karim", "produit-web", "Boutique"),
-            ("samira", "donnees", "Statistiques"),
-        ] {
-            let project = json!({"team": team, "name": name});
-            let (status, _) = self.post(who, "/projects", project).await;
-            assert_eq!(status, StatusCode::CREATED);
-        }
+        self.open_project("Boutique").await;
+        let (status, _) = self.create_project("samira", "Statistiques").await;
+        assert_eq!(status, StatusCode::CREATED);
         self.enlarge("boutique").await;
         let sql = "UPDATE quotas.limits SET cpu_millicores = 8000, memory_mib = 65536,
                        storage_mib = 1048576 WHERE project_id = 'statistiques'";

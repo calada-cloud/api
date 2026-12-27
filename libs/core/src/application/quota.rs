@@ -5,7 +5,7 @@ use super::CaladaUseCase;
 use crate::domain::{
     creation::Decision,
     identifier::Identifier,
-    organization::{OrganizationRole, may_list_quotas, ports::OrganizationRepository},
+    organization::{may_list_quotas, ports::OrganizationRepository},
     person::Caller,
     project::{Project, ports::ProjectRepository},
     quota::{
@@ -15,7 +15,7 @@ use crate::domain::{
         usage::Usage,
     },
     resources::Resources,
-    team::{may_see_organization, may_see_quotas},
+    team::may_see_organization,
 };
 
 impl CaladaUseCase {
@@ -50,7 +50,7 @@ impl CaladaUseCase {
         caller: &Caller,
         project: &Identifier,
     ) -> Result<ProjectQuota, CoreError> {
-        let project = self.quota_project(caller, project).await?;
+        let project = self.visible_project(caller, project).await?;
         self.quota_of(project).await
     }
 
@@ -66,7 +66,7 @@ impl CaladaUseCase {
     }
 
     pub async fn get_rule(&self, caller: &Caller, project: &Identifier) -> Result<Rule, CoreError> {
-        let project = self.quota_project(caller, project).await?;
+        let project = self.visible_project(caller, project).await?;
         self.rule_of(&project).await
     }
 
@@ -79,23 +79,6 @@ impl CaladaUseCase {
         self.change_rule(caller, project, change)
             .await?
             .into_result()
-    }
-
-    #[transactional(project, organization)]
-    async fn quota_project(
-        &self,
-        caller: &Caller,
-        project: &Identifier,
-    ) -> Result<Project, CoreError> {
-        let person = &caller.person.id;
-        let found = project_repository.find(project, person).await?;
-        let project = found.ok_or(CoreError::NotFound)?;
-        let found = organization_repository
-            .find(&project.team.organization.id, person)
-            .await?;
-        let organization_role = found.and_then(|(_, role)| role);
-        may_see_quotas(caller, project.role, organization_role).into_result()?;
-        Ok(project)
     }
 
     #[transactional(quota)]
@@ -134,11 +117,8 @@ impl CaladaUseCase {
             .await?;
         let (organization, role) = found.ok_or(CoreError::NotFound)?;
         may_see_organization(caller, role).into_result()?;
-        let mut projects = match role {
-            Some(OrganizationRole::Owner) => project_repository.every().await?,
-            Some(OrganizationRole::Member) | None => project_repository.list(caller).await?,
-        };
-        projects.retain(|project| project.team.organization.id == organization.id);
+        let mut projects = project_repository.list(caller).await?;
+        projects.retain(|project| project.organization.id == organization.id);
         Ok(OrganizationQuota {
             limit: quota_repository
                 .organization_limit(&organization.id)
@@ -171,7 +151,7 @@ impl CaladaUseCase {
         let mut quotas = Vec::new();
         for (organization, _) in organizations {
             let is_ours =
-                |quota: &mut ProjectQuota| quota.project.team.organization.id == organization.id;
+                |quota: &mut ProjectQuota| quota.project.organization.id == organization.id;
             quotas.push(OrganizationQuota {
                 limit: quota_repository
                     .organization_limit(&organization.id)

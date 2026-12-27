@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    DELETE FROM directory.project_teams held\n                    USING directory.projects p\n                    WHERE p.id = held.project_id AND p.organization_id = $1 AND held.team_id = $2\n                    RETURNING p.id, p.name, held.role\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "role",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "59214db3cbf061732d02b439430caaf84f5de762041aa1946f0f19823c1b777c"
+}

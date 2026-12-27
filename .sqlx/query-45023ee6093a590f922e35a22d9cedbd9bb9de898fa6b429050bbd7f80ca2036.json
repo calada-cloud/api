@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT t.team_id, t.role, p.id, p.name\n            FROM directory.project_teams t\n            JOIN directory.projects p ON p.id = t.project_id\n            WHERE t.team_id = ANY ($1) AND ($2 OR directory.role_on(p.id, $3) IS NOT NULL)\n            ORDER BY p.name COLLATE \"und-x-icu\", p.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "team_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "role",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "45023ee6093a590f922e35a22d9cedbd9bb9de898fa6b429050bbd7f80ca2036"
+}

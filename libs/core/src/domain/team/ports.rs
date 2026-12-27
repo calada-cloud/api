@@ -1,44 +1,40 @@
 use calada_common::CoreError;
 
-use super::{Role, Team, TeamDetails};
-use crate::domain::{identifier::Identifier, person::PersonId};
+use super::{Team, TeamDetails};
+use crate::domain::{
+    identifier::Identifier,
+    person::{Caller, PersonId},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub enum TeamSelection<'a> {
-    All,
     OfOrganization(&'a Identifier),
     One(&'a Identifier),
 }
 
 pub trait TeamRepository: Send {
-    /// Sorted by name.
-    fn list(&mut self) -> impl Future<Output = Result<Vec<Team>, CoreError>> + Send;
-
     fn find(
         &mut self,
         team: &Identifier,
-        person: &PersonId,
-    ) -> impl Future<Output = Result<Option<(Team, Option<Role>)>, CoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Team>, CoreError>> + Send;
 
     /// `NotFound` when the team was deleted.
     fn lock(&mut self, team: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn insert(&mut self, team: &Team) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    /// With its memberships. Its projects and its quota are deleted first.
+    /// With its memberships. Its roles are removed first.
     fn delete(&mut self, team: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    fn has_other_owner(
+    fn delete_of_organization(
         &mut self,
-        team: &Identifier,
-        person: &PersonId,
-    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    fn set_member(
+    fn add_member(
         &mut self,
         team: &Identifier,
         person: &PersonId,
-        role: Role,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
     fn remove_member(
@@ -47,9 +43,17 @@ pub trait TeamRepository: Send {
         person: &PersonId,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    /// With their projects and members, sorted by name.
+    /// The teams of the organization that the person was in.
+    fn remove_from_every_team(
+        &mut self,
+        organization: &Identifier,
+        person: &PersonId,
+    ) -> impl Future<Output = Result<Vec<Team>, CoreError>> + Send;
+
+    /// Sorted by name, with their members, and their roles on the projects that the caller can open.
     fn details(
         &mut self,
         selection: TeamSelection<'_>,
+        caller: &Caller,
     ) -> impl Future<Output = Result<Vec<TeamDetails>, CoreError>> + Send;
 }

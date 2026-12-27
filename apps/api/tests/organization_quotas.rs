@@ -229,7 +229,7 @@ async fn a_member_of_the_organization_changes_no_project_quota() {
     with_projects(async |platform| {
         for (who, expected) in [
             ("karim", StatusCode::FORBIDDEN),
-            ("samira", StatusCode::FORBIDDEN),
+            ("samira", StatusCode::NOT_FOUND),
             ("tom", StatusCode::NOT_FOUND),
         ] {
             let change = limit("1", "1Gi", "1Gi");

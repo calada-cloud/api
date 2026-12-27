@@ -106,13 +106,11 @@ impl QuotaRepository for PgQuotaRepository<'_> {
                    l.storage_mib AS "storage_mib!"
             FROM quotas.limits l
             JOIN directory.projects p ON p.id = l.project_id
-            JOIN directory.teams t ON t.id = p.team_id
-            WHERE t.organization_id = $1
+            WHERE p.organization_id = $1
             UNION ALL
             SELECT c.cpu_millicores, c.memory_mib, c.storage_mib
             FROM provisioning.pending_creations c
-            LEFT JOIN directory.teams t ON t.id = c.team_id
-            WHERE c.service_name IS NULL AND COALESCE(t.organization_id, c.organization_id) = $1
+            WHERE c.service_name IS NULL AND c.organization_id = $1
             "#,
             organization.as_str(),
         )
@@ -197,24 +195,18 @@ impl QuotaRepository for PgQuotaRepository<'_> {
         .map_err(map_sqlx_error)
     }
 
-    async fn delete_of_team(&mut self, team: &Identifier) -> Result<(), CoreError> {
+    async fn delete(&mut self, project: &Identifier) -> Result<(), CoreError> {
         let mut tx = self.tx.lock().await;
         sqlx::query!(
-            r#"
-            DELETE FROM quotas.rules
-            WHERE project_id IN (SELECT id FROM directory.projects WHERE team_id = $1)
-            "#,
-            team.as_str(),
+            "DELETE FROM quotas.rules WHERE project_id = $1",
+            project.as_str()
         )
         .execute(&mut ***tx)
         .await
         .map_err(map_sqlx_error)?;
         sqlx::query!(
-            r#"
-            DELETE FROM quotas.limits
-            WHERE project_id IN (SELECT id FROM directory.projects WHERE team_id = $1)
-            "#,
-            team.as_str(),
+            "DELETE FROM quotas.limits WHERE project_id = $1",
+            project.as_str()
         )
         .execute(&mut ***tx)
         .await

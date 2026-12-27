@@ -16,6 +16,9 @@ use super::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditAction {
     ProjectCreate,
+    ProjectDelete,
+    ProjectRoleSet,
+    ProjectRoleRemove,
     ServiceCreate,
     ServiceUpdate,
     ServiceDelete,
@@ -41,6 +44,9 @@ impl AuditAction {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ProjectCreate => "project.create",
+            Self::ProjectDelete => "project.delete",
+            Self::ProjectRoleSet => "project_role.set",
+            Self::ProjectRoleRemove => "project_role.remove",
             Self::ServiceCreate => "service.create",
             Self::ServiceUpdate => "service.update",
             Self::ServiceDelete => "service.delete",
@@ -123,8 +129,9 @@ pub struct AuditEntry<'a> {
     pub outcome: AuditOutcome,
     /// `None` when an organization could not be created
     pub organization: Option<&'a Organization>,
+    /// Set when the change is about a team, or about its role on a project
     pub team: Option<&'a Team>,
-    /// `None` when the change is about a team
+    /// `None` when the change is about a team or an organization
     pub project: Option<&'a ProjectRef>,
     pub database: Option<&'a str>,
     pub beneficiary: Option<AuditedBeneficiary<'a>>,

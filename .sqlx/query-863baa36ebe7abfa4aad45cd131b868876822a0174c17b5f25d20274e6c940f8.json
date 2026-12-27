@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO directory.project_teams (project_id, team_id, role)\n                SELECT $1, id, $3 FROM directory.teams WHERE id = $2 AND organization_id = $4\n                ON CONFLICT (project_id, team_id) DO UPDATE SET role = excluded.role\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "863baa36ebe7abfa4aad45cd131b868876822a0174c17b5f25d20274e6c940f8"
+}

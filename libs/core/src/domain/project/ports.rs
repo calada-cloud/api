@@ -3,10 +3,17 @@ use uuid::Uuid;
 
 use super::Project;
 use crate::domain::{
-    creation::{CreationOutcome, PendingCreation},
+    creation::{CreationOutcome, PendingCreation, ProjectRef},
     identifier::Identifier,
-    person::{Caller, PersonId},
+    person::{Caller, Person, PersonId},
+    team::{Role, Team},
 };
+
+#[derive(Debug, Clone, Copy)]
+pub enum Holder<'a> {
+    Person(&'a PersonId),
+    Team(&'a Identifier),
+}
 
 pub trait ProjectRepository: Send {
     fn list(
@@ -23,15 +30,46 @@ pub trait ProjectRepository: Send {
 
     fn every(&mut self) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
 
-    fn of_team(
-        &mut self,
-        team: &Identifier,
-    ) -> impl Future<Output = Result<Vec<Project>, CoreError>> + Send;
+    /// `NotFound` when the project was deleted.
+    fn lock(&mut self, project: &Identifier) -> impl Future<Output = Result<(), CoreError>> + Send;
 
-    fn delete_of_team(
+    /// With the roles on it. Its quota is deleted first.
+    fn delete(
         &mut self,
-        team: &Identifier,
+        project: &Identifier,
     ) -> impl Future<Output = Result<(), CoreError>> + Send;
+
+    /// Who has a role of their own on the project, sorted by name.
+    fn teams(
+        &mut self,
+        project: &Project,
+    ) -> impl Future<Output = Result<Vec<(Team, Role)>, CoreError>> + Send;
+
+    fn people(
+        &mut self,
+        project: &Identifier,
+    ) -> impl Future<Output = Result<Vec<(Person, Role)>, CoreError>> + Send;
+
+    /// Gives the role, or removes it without one. Returns the role that was held before.
+    fn set_role(
+        &mut self,
+        project: &Identifier,
+        holder: Holder<'_>,
+        role: Option<Role>,
+    ) -> impl Future<Output = Result<Option<Role>, CoreError>> + Send;
+
+    /// Removes every role held on the projects of the organization, and returns them.
+    fn remove_roles(
+        &mut self,
+        organization: &Identifier,
+        holder: Holder<'_>,
+    ) -> impl Future<Output = Result<Vec<(ProjectRef, Role)>, CoreError>> + Send;
+
+    /// Whether the organization has one.
+    fn exists_in(
+        &mut self,
+        organization: &Identifier,
+    ) -> impl Future<Output = Result<bool, CoreError>> + Send;
 
     fn insert(
         &mut self,

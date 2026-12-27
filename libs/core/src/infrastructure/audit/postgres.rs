@@ -167,9 +167,9 @@ impl AuditRepository for PgAuditRepository<'_> {
               AND (at, id) < ('epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond', $3::uuid)
               AND ($4::text IS NULL OR project_id = $4)
               AND ($5::text IS NULL OR organization_id = $5)
-              AND audit.missed_filters(entries, $6, $7, $8, $9, $10, $11, $12, $13) = '{}'
+              AND audit.missed_filters(entries, $6, $7, $8, $9, $10, $11, $12, $13, $14) = '{}'
             ORDER BY at DESC, id DESC
-            LIMIT $14
+            LIMIT $15
             "#,
             selection.from.as_microsecond(),
             selection.before.at.as_microsecond(),
@@ -181,6 +181,7 @@ impl AuditRepository for PgAuditRepository<'_> {
             &filter.errors as &[&str],
             &filter.actions as &[&str],
             &filter.organizations,
+            &filter.projects,
             &filter.teams,
             &filter.actors,
             &filter.resources,
@@ -225,15 +226,15 @@ impl AuditRepository for PgAuditRepository<'_> {
             r#"
             WITH seen AS (
                 SELECT at, actor_id, actor_name, action, outcome, organization_id, organization_name,
-                       team_id, team_name,
+                       project_id, project_name, team_id, team_name,
                        error->>'code' AS error, audit.resource_id(entries) AS resource_id,
                        audit.resource_name(entries) AS resource_name,
-                       audit.missed_filters(entries, $4, $5, $6, $7, $8, $9, $10, $11) AS missed
+                       audit.missed_filters(entries, $4, $5, $6, $7, $8, $9, $10, $11, $12) AS missed
                 FROM audit.entries
                 WHERE at >= 'epoch'::timestamptz + $1::bigint * INTERVAL '1 microsecond'
                   AND at < 'epoch'::timestamptz + $2::bigint * INTERVAL '1 microsecond'
-                  AND ($12::text IS NULL OR organization_id = $12)
-                  AND ($13::text IS NULL OR project_id = $13)
+                  AND ($13::text IS NULL OR organization_id = $13)
+                  AND ($14::text IS NULL OR project_id = $14)
             ), counted AS (
                 SELECT facet.kind, facet.value, count(*) AS count,
                        (array_agg(facet.name ORDER BY at DESC))[1] AS name,
@@ -243,6 +244,7 @@ impl AuditRepository for PgAuditRepository<'_> {
                     ('error', error, NULL),
                     ('action', action, NULL),
                     ('organization', organization_id, organization_name),
+                    ('project', project_id, project_name),
                     ('team', team_id, team_name),
                     ('actor', actor_id, actor_name),
                     ('resource', resource_id, resource_name)
@@ -268,6 +270,7 @@ impl AuditRepository for PgAuditRepository<'_> {
             &filter.errors as &[&str],
             &filter.actions as &[&str],
             &filter.organizations,
+            &filter.projects,
             &filter.teams,
             &filter.actors,
             &filter.resources,
@@ -296,6 +299,7 @@ impl AuditRepository for PgAuditRepository<'_> {
                 "error" => &mut facets.error,
                 "action" => &mut facets.action,
                 "organization" => &mut facets.organization,
+                "project" => &mut facets.project,
                 "team" => &mut facets.team,
                 "actor" => &mut facets.actor,
                 _ => &mut facets.resource,

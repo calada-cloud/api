@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO directory.members (team_id, person_id) VALUES ($1, $2)\n            ON CONFLICT (team_id, person_id) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ccf73688f3feeb544c0daef35463be8e3d9da505b64b82ae87a388681d44ff0"
+}

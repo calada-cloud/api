@@ -45,12 +45,14 @@ async fn an_import_adds_and_updates_but_never_removes() {
         let web = &mut teams[0]["teams"][0];
         web["name"] = json!("Web");
         web["members"] = json!([
-            {"id": "lea", "name": "Léa Martin", "role": "owner"},
-            {"id": "tom", "name": "Tom Nguyen", "role": "viewer"},
+            {"id": "lea", "name": "Léa Martin"},
+            {"id": "tom", "name": "Tom Nguyen"},
         ]);
         let mut project = boutique("20");
         project.as_object_mut().unwrap().remove("maximum");
-        web["projects"] = json!([project]);
+        project["teams"] = json!([{"id": "produit-web", "role": "viewer"}]);
+        project["people"] = json!([{"id": "lea", "role": "owner"}]);
+        teams[0]["projects"] = json!([project]);
         teams[0]["teams"].as_array_mut().unwrap().pop();
         import(&platform.pool, teams).await;
 
@@ -62,8 +64,10 @@ async fn an_import_adds_and_updates_but_never_removes() {
         ] {
             let (_, seen) = platform.get(who, "/projects").await;
             assert_eq!(seen["items"][0]["role"], role, "{who}");
-            assert_eq!(seen["items"][0]["team"]["name"], "Web");
         }
+        let (_, web) = platform.get("marc", "/teams/produit-web").await;
+        assert_eq!(web["name"], "Web");
+        assert_eq!(web["members"].as_array().unwrap().len(), 4);
         for (sql, expected) in [
             (
                 "SELECT cpu_millicores::text FROM quotas.limits WHERE project_id = 'boutique'",
@@ -94,13 +98,18 @@ async fn the_same_file_twice_changes_nothing() {
     with_platform(async |platform| {
         platform.open_projects().await;
         let mut organizations = teams();
-        organizations[0]["teams"][0]["projects"] = json!([boutique("16")]);
+        let mut project = boutique("16");
+        project["teams"] = json!([{"id": "donnees", "role": "developer"}]);
+        project["people"] = json!([{"id": "lea", "role": "owner"}, {"id": "samira", "role": "viewer"}]);
+        organizations[0]["projects"] = json!([project]);
         import(&platform.pool, organizations.clone()).await;
         let rows = "SELECT jsonb_build_object(
             'people', (SELECT jsonb_agg(p ORDER BY id) FROM directory.people p),
             'teams', (SELECT jsonb_agg(t ORDER BY id) FROM directory.teams t),
             'organization_members', (SELECT jsonb_agg(o ORDER BY person_id) FROM directory.organization_members o),
             'members', (SELECT jsonb_agg(m ORDER BY person_id) FROM directory.members m),
+            'project_people', (SELECT jsonb_agg(p ORDER BY project_id, person_id) FROM directory.project_people p),
+            'project_teams', (SELECT jsonb_agg(p ORDER BY project_id, team_id) FROM directory.project_teams p),
             'limits', (SELECT jsonb_agg(l ORDER BY project_id) FROM quotas.limits l),
             'organization_limits', (SELECT jsonb_agg(q ORDER BY organization_id) FROM quotas.organization_limits q),
             'rules', (SELECT jsonb_agg(r ORDER BY project_id) FROM quotas.rules r))::text";
@@ -134,7 +143,7 @@ async fn without_a_quota_an_organization_has_what_its_projects_received() {
 
         platform.open_projects().await;
         let mut higher = without_an_organization_quota();
-        higher[0]["teams"][0]["projects"] = json!([boutique("40")]);
+        higher[0]["projects"] = json!([boutique("40")]);
         import(&platform.pool, higher).await;
         assert_eq!(
             organization_limit(&platform, "exemple").await,
@@ -144,23 +153,47 @@ async fn without_a_quota_an_organization_has_what_its_projects_received() {
     .await;
 }
 
+async fn refusal(platform: &Platform, organizations: Value) -> String {
+    let usecase = ImportUseCase::new(platform.pool.clone());
+    let refusal = usecase.import(&directory(organizations)).await;
+    refusal.unwrap_err().to_string()
+}
+
 #[tokio::test]
-async fn a_project_that_the_team_does_not_have_refuses_the_whole_file() {
+async fn what_the_organization_does_not_have_refuses_the_whole_file() {
     with_platform(async |platform| {
         platform.open_projects().await;
-        for project in ["atelier", "statistiques"] {
+        let other = json!([{"id": "autre", "name": "Autre", "teams": [{
+            "id": "ailleurs", "name": "Ailleurs", "members": [{"id": "tom", "name": "Tom Nguyen"}],
+        }]}]);
+        import(&platform.pool, other).await;
+        for (project, expected) in [
+            (json!({"id": "atelier"}), "exemple has no project atelier."),
+            (
+                json!({"id": "boutique", "teams": [{"id": "ailleurs", "role": "owner"}]}),
+                "exemple has no team ailleurs.",
+            ),
+            (
+                json!({"id": "boutique", "people": [{"id": "tom", "role": "owner"}]}),
+                "exemple has no member tom.",
+            ),
+        ] {
             let mut organizations = teams();
             organizations[0]["name"] = json!("Autre nom");
-            let mut unknown = boutique("16");
-            unknown["id"] = json!(project);
-            organizations[0]["teams"][0]["projects"] = json!([unknown]);
-            let usecase = ImportUseCase::new(platform.pool.clone());
-            let refusal = usecase.import(&directory(organizations)).await.unwrap_err();
-            let expected = format!("The team produit-web has no project {project}.");
-            assert!(refusal.to_string().contains(&expected), "{refusal}");
+            organizations[0]["projects"] = json!([project]);
+            let refusal = refusal(&platform, organizations).await;
+            assert!(refusal.contains(expected), "{refusal}");
             let name = "SELECT name FROM directory.organizations WHERE id = 'exemple'";
             assert_eq!(platform.text(name).await, "Exemple");
         }
+        let elsewhere = json!([{"id": "autre", "name": "Autre", "teams": [
+            {"id": "produit-web", "name": "Produit web", "members": []},
+        ]}]);
+        let refusal = refusal(&platform, elsewhere).await;
+        assert!(
+            refusal.contains("The team produit-web is in another organization."),
+            "{refusal}"
+        );
     })
     .await;
 }
@@ -169,7 +202,7 @@ async fn a_project_that_the_team_does_not_have_refuses_the_whole_file() {
 fn a_quota_under_what_the_projects_receive_refuses_the_file() {
     let mut organizations = teams();
     organizations[0]["quota"]["memory"] = json!("31Gi");
-    organizations[0]["teams"][0]["projects"] = json!([boutique("16")]);
+    organizations[0]["projects"] = json!([boutique("16")]);
     let file = json!({ "organizations": organizations });
     let file: DirectoryFile = serde_json::from_value(file).unwrap();
     assert_eq!(
@@ -209,9 +242,8 @@ async fn a_quota_under_what_the_projects_already_received_changes_nothing() {
             .unwrap()
             .truncate(1);
         organizations[0]["teams"][0]["name"] = json!("Web");
-        let usecase = ImportUseCase::new(platform.pool.clone());
-        let refusal = usecase.import(&directory(organizations)).await.unwrap_err();
-        assert!(refusal.to_string().contains("exemple"), "{refusal}");
+        let refusal = refusal(&platform, organizations).await;
+        assert!(refusal.contains("exemple"), "{refusal}");
         assert_eq!(
             organization_limit(&platform, "exemple").await,
             (32000, 131072, 2097152)
@@ -225,14 +257,14 @@ async fn a_quota_under_what_the_projects_already_received_changes_nothing() {
 #[test]
 fn the_example_file_is_valid() {
     let file = include_str!("../../../examples/teams.yaml");
-    let (before, commented) = file.split_once("        # projects:\n").unwrap();
+    let (before, commented) = file.split_once("    # projects:\n").unwrap();
     let with_projects = format!(
-        "{before}        projects:\n{}",
-        commented.replace("        #   ", "          ")
+        "{before}    projects:\n{}",
+        commented.replace("    #   ", "      ")
     );
     for (file, projects) in [(file, 0), (&with_projects, 1)] {
         let file = serde_yaml_ng::from_str::<DirectoryFile>(file).unwrap();
         let directory = Directory::try_from(file).unwrap();
-        assert_eq!(directory.teams[0].projects.len(), projects);
+        assert_eq!(directory.organizations[0].projects.len(), projects);
     }
 }

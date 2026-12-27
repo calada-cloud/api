@@ -4,7 +4,7 @@ The API of [Calada](https://github.com/calada-cloud), the open source internal c
 
 It follows [`openapi/calada.yaml`](https://github.com/calada-cloud/contracts/blob/main/openapi/calada.yaml) from the `contracts` repository.
 
-> **Status: alpha.** The organizations of a person are listed. An organization, its members, the teams and the people who can be added to them can be read. The members of an organization and of a team can be added, changed and removed. Organizations can be created, renamed and deleted, teams created and deleted. The quotas of the organizations can be read and changed. Projects can be created. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
+> **Status: alpha.** The organizations of a person are listed. An organization, its members and its teams can be read. The role of a member can be changed, and members removed. Organizations can be created, renamed and deleted, teams created and deleted, and their members added and removed. The quotas of the organizations can be read and changed. Projects can be created, read and deleted, and people and teams given a role on them. Databases can be created, changed and deleted, deleted ones listed and recovered, accesses given, quotas and rules changed, and the audit log read. A new database can be a copy of the backup of another one. [The open issues](https://github.com/calada-cloud/api/issues) say which operations of the contract are missing.
 
 ## Run
 
@@ -29,7 +29,7 @@ Then start the [console](https://github.com/calada-cloud/console) in its reposit
 VITE_API_URL=http://localhost:4200 VITE_AUTH_ISSUER=http://localhost:4210/realms/calada pnpm dev
 ```
 
-The sample accounts are `karim.haddad` (owner of a team and of the organization), `lea.martin` (developer), `paul.girard` (viewer), `samira.benali` (owner of another team) and `marc.lefort` (infra team), with the password `Calada-Sample-2026!`.
+The sample accounts are `karim.haddad` (owner of the organization), `lea.martin` and `paul.girard` (in the team Produit web with Karim), `samira.benali` (in the team Données) and `marc.lefort` (infra team), with the password `Calada-Sample-2026!`.
 
 The databases of the local cluster have no address outside of it, so the console shows no `psql` command. The cluster runs Kubernetes 1.36, because access by identity needs 1.35: the script stops on an older one, and says how to remove it.
 
@@ -52,21 +52,25 @@ The API accepts an access token signed by the FerrisKey realm in `AUTH_ISSUER`, 
 
 `AUTH_PSQL_CLIENT_ID` names the public FerrisKey client that people open databases with. The details of a database then have a `connection`, with what `psql` 18 needs. It is `null` when the database runs PostgreSQL 17 or has no address outside the platform, and for every database without this setting or when `AUTH_ISSUER` is not in `https`, which `psql` refuses. The client needs the device flow and the `granit` scope, as in `scripts/prepare-realm.sh`. Do not give this scope to the console: a client that has it can open the databases of whoever signs in to it.
 
-## Teams
+## Organizations, projects and teams
 
-Organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
+A project belongs to an organization. Every member of the organization can create one, and becomes its owner. The owners of a project give a role on it, `owner`, `developer` or `viewer`, to the people and to the teams of the organization. The highest role of a person counts. The owners of the organization are owners of all its projects. Somebody without a role does not see the project.
+
+A team is a group of people. It has no role by itself: only the owners of the organization, and the infra team, create it, delete it and change its members.
+
+The first organizations, teams, members and quotas come from a YAML file. `calada-api import` adds and updates, all or nothing. It never removes anything: someone who is no longer in the file keeps their role. It also puts back the quotas and the maximums of the file, over what was changed through the API.
 
 An organization has a quota, that its projects share. The file can give it: a quota under the sum of the quotas of its projects refuses the whole file. Without it, the current quota stays, raised to the sum of the quotas of the projects when it is lower. An organization that never had one is at zero, and nobody can create a project in it.
 
-The file can also give a quota and a maximum to the projects of a team. An import does not create a project: one that the team does not have refuses the whole file.
+The file can also give a quota, a maximum and roles to the projects of the organization. An import does not create a project: a project, a team or a person that the organization does not have refuses the whole file.
 
 An organization can list its members, each `owner` or `member`. The members of its teams are members of the organization: an import gives them the role `member` and never lowers a role that they have.
 
-Through the API, the owners of a team or of its organization change the members of the team, and the owners of an organization change its members, except themselves. A team always keeps an owner. Someone removed from an organization leaves its teams and loses the accesses they were given by name on its services.
+Through the API, the owners of an organization change the role of its members and remove them, except themselves. Someone removed from an organization leaves its teams, and loses their roles on its projects and the accesses they were given by name on its services. A project can stay without an owner of its own: the owners of the organization still manage it.
 
-The infra team creates and deletes organizations through the API. A new one has no team, no member and a quota of zero. Its owners, and the infra team, rename it, create its teams and delete them.
+The infra team creates and deletes organizations through the API. A new one has no team, no member and a quota of zero. Its owners, and the infra team, rename it.
 
-A team is created with its owner and its first project. Only a team without a service, deleted or not, is deleted, and only an organization without a team.
+Only a project without a service, deleted or not, is deleted, and only an organization without a project. Deleting a team takes away the roles that it gave, and leaves the projects.
 
 A project starts with a quota of 2 CPU, 4Gi of memory and 20Gi of storage, that `--new-project-cpu`, `--new-project-memory` and `--new-project-storage` of `calada-api serve` change (`NEW_PROJECT_CPU`, `NEW_PROJECT_MEMORY`, `NEW_PROJECT_STORAGE`). It is refused when its organization has not enough left. A service only uses the quota of its own project.
 
@@ -88,7 +92,7 @@ A project is a namespace with the label `calada.cloud/project`, whose value is t
 
 A creation is first written to `provisioning.pending_creations`, then sent to Kubernetes, then settled with its audit entry. If the answer of Kubernetes is lost or the API crashes, the creation is settled two minutes later. Until then its name is taken.
 
-Deleting a team deletes its projects from the database, not their namespaces: the service account of the API cannot delete one. A namespace left behind has a label `calada.cloud/project` whose value is no longer the `uid` of a project. To find them, compare the two lists, then delete each one that is left with `kubectl delete namespace`:
+Deleting a project removes it from the database, not its namespace: the service account of the API cannot delete one. A namespace left behind has a label `calada.cloud/project` whose value is no longer the `uid` of a project. To find them, compare the two lists, then delete each one that is left with `kubectl delete namespace`:
 
 ```sh
 kubectl get namespaces -l calada.cloud/project -L calada.cloud/project

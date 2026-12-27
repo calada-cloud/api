@@ -128,6 +128,13 @@ async fn values_add_up_and_filters_narrow_down() {
             ("resource=%C3%A9t%C3%A9", vec![18, 0]),
             ("resource=donn%C3%A9es", vec![22, 16, 14]),
             ("team=nobody", vec![]),
+            ("project=ventes", vec![20]),
+            ("project=%C3%A9t%C3%A9&actor=samira", vec![18]),
+            (
+                "project=ete&project=ventes&outcome=allowed",
+                vec![20, 8, 2, 0],
+            ),
+            ("search=ventes", vec![20]),
             (
                 "from=2026-12-24T18:00:00Z&to=2026-12-24T22:00:00Z",
                 vec![20, 18],
@@ -195,6 +202,8 @@ async fn the_summary_counts_what_the_list_returns() {
             [("stats-db", 2), ("ete-db", 1)]
         );
         assert_eq!(facets["team"][1]["name"], "Données");
+        assert_eq!(values(&facets["project"]), [("ete", 3)]);
+        assert_eq!(facets["project"][0]["name"], "Été");
         assert_eq!(
             facets["action"][0],
             json!({"value": "service.create", "name": null, "count": 2})
@@ -231,8 +240,7 @@ async fn a_facet_has_the_ten_most_frequent_values() {
 #[tokio::test]
 async fn what_an_operation_wrote_can_be_read() {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project.clone()).await;
+        platform.open_project("Boutique").await;
         let database = json!({
             "kind": "database", "name": "boutique-db", "version": "18",
             "resources": {"cpu": "1", "memory": "2Gi", "storage": "1Gi"},
@@ -247,7 +255,7 @@ async fn what_an_operation_wrote_can_be_read() {
         platform
             .delete("paul", &format!("{services}/boutique-db"))
             .await;
-        platform.post("samira", "/projects", project).await;
+        platform.create_project("samira", "Boutique").await;
 
         let log = read(&platform, "/audit-log").await;
         let found = log["items"].as_array().unwrap().iter();

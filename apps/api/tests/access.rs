@@ -11,8 +11,7 @@ const DATABASE: &str = "/projects/boutique/services/boutique-db";
 
 async fn with_a_database(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        platform.post("karim", "/projects", project).await;
+        platform.open_project("Boutique").await;
         let request = json!({
             "kind": "database", "name": "boutique-db", "version": "18",
             "resources": {"cpu": "1", "memory": "1Gi", "storage": "1Gi"},

@@ -144,8 +144,9 @@ async fn only_the_infra_team_creates_an_organization() {
 }
 
 #[tokio::test]
-async fn an_organization_with_a_team_is_not_deleted() {
+async fn an_organization_with_a_project_is_not_deleted() {
     with_platform(async |platform| {
+        platform.open_project("Boutique").await;
         let (status, body) = platform.delete("marc", EXEMPLE).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["code"], "not_empty");
@@ -163,13 +164,23 @@ async fn an_organization_with_a_team_is_not_deleted() {
 }
 
 #[tokio::test]
-async fn an_empty_organization_is_deleted_and_stays_in_the_audit_log() {
+async fn an_organization_without_projects_is_deleted_and_stays_in_the_audit_log() {
     with_platform(async |platform| {
         platform
             .cluster
             .set_node("lame-1", true, "64", "256Gi", "4Ti");
         create(&platform, "marc", "Exemple Labo").await;
         let member = format!("{LABO}/members/lea");
+        let (status, _) = platform
+            .put("marc", &member, json!({"role": "owner"}))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let members = json!([{
+            "id": "exemple-labo", "name": "Exemple Labo",
+            "members": [{"id": "lea", "name": "Léa Martin", "role": "member"}],
+            "teams": [{"id": "labo", "name": "Labo", "members": [{"id": "lea", "name": "Léa Martin"}]}],
+        }]);
+        import(&platform.pool, members).await;
         let (status, _) = platform
             .put("marc", &member, json!({"role": "owner"}))
             .await;
@@ -183,6 +194,8 @@ async fn an_empty_organization_is_deleted_and_stays_in_the_audit_log() {
             (StatusCode::NO_CONTENT, Value::Null)
         );
         assert_eq!(platform.get("marc", LABO).await.0, StatusCode::NOT_FOUND);
+        let (status, _) = platform.get("marc", "/teams/labo").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(platform.delete("marc", LABO).await.0, StatusCode::NOT_FOUND);
         let (_, quotas) = platform.get("marc", "/organization-quotas").await;
         assert_eq!(quotas["items"].as_array().unwrap().len(), 1);
@@ -309,26 +322,12 @@ async fn only_the_infra_team_deletes_an_organization() {
 }
 
 #[tokio::test]
-async fn an_organization_in_which_a_team_is_being_created_is_not_deleted() {
+async fn an_organization_in_which_a_project_is_being_created_is_not_deleted() {
     with_platform(async |platform| {
-        let team = json!({
-            "name": "Recherche", "organization": {"id": "exemple"},
-            "project": {"name": "Prototype"}, "owner": "karim",
-        });
         platform.cluster.fail(Failure::Down);
-        platform.post("marc", "/teams", team).await;
+        platform.create_project("karim", "Prototype").await;
         platform.cluster.fail(None);
-        sqlx::query("DELETE FROM directory.members")
-            .execute(&platform.pool)
-            .await
-            .unwrap();
-        for sql in [
-            "DELETE FROM quotas.rules",
-            "DELETE FROM quotas.limits",
-            "DELETE FROM directory.teams",
-        ] {
-            sqlx::query(sql).execute(&platform.pool).await.unwrap();
-        }
+        assert_eq!(platform.pending().await, 1);
         let (status, body) = platform.delete("marc", EXEMPLE).await;
         assert_eq!(
             (status, &body["code"]),

@@ -50,7 +50,7 @@ Ready. Start the API here:
   cargo run -p calada-api -- serve
 and the console in its repository:
   VITE_API_URL=http://localhost:4200 VITE_AUTH_ISSUER=http://localhost:4210/realms/calada pnpm dev
-Then open http://localhost:5173 and sign in as karim.haddad (owner), lea.martin (developer),
-paul.girard (viewer), samira.benali (owner of another team) or marc.lefort (infra team).
+Then open http://localhost:5173 and sign in as karim.haddad (owner of the organization),
+lea.martin, paul.girard, samira.benali (members) or marc.lefort (infra team).
 They all have the password Calada-Sample-2026!
 NEXT

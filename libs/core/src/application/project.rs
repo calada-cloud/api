@@ -7,17 +7,125 @@ use crate::domain::{
     identifier::Identifier,
     person::{Caller, PersonId},
     project::{
-        CreateProject, Project,
+        CreateProject, Project, ProjectDetails,
+        lifecycle::ProjectDeletion,
         ports::{ProjectRepository, ProjectSpaces},
+        roles::ProjectRoles,
         service::{ProjectService, ReservedProject, SettlementService},
     },
     service::ports::Databases,
+    team::Role,
 };
 
 impl CaladaUseCase {
     #[transactional(project)]
     pub async fn list_projects(&self, caller: &Caller) -> Result<Vec<Project>, CoreError> {
         project_repository.list(caller).await
+    }
+
+    pub async fn get_project(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<ProjectDetails, CoreError> {
+        let project = self.visible_project(caller, project).await?;
+        self.project_details(project).await
+    }
+
+    pub async fn delete_project(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<(), CoreError> {
+        self.remove_project(caller, project).await?.into_result()
+    }
+
+    /// Without a role, the one of the person is removed.
+    pub async fn set_project_person(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        person: &PersonId,
+        role: Option<Role>,
+    ) -> Result<(), CoreError> {
+        let changed = self.change_project_person(caller, project, person, role);
+        changed.await?.into_result()
+    }
+
+    /// Without a role, the one of the team is removed.
+    pub async fn set_project_team(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        team: &Identifier,
+        role: Option<Role>,
+    ) -> Result<(), CoreError> {
+        let changed = self.change_project_team(caller, project, team, role);
+        changed.await?.into_result()
+    }
+
+    #[transactional(project)]
+    async fn project_details(&self, project: Project) -> Result<ProjectDetails, CoreError> {
+        Ok(ProjectDetails {
+            teams: project_repository.teams(&project).await?,
+            people: project_repository.people(&project.id).await?,
+            project,
+        })
+    }
+
+    #[transactional(project, quota, creation, audit)]
+    async fn remove_project(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+    ) -> Result<Decision<()>, CoreError> {
+        ProjectDeletion {
+            projects: project_repository,
+            quotas: quota_repository,
+            creations: creation_repository,
+            audit: audit_repository,
+            databases: &self.platform,
+        }
+        .delete(caller, project)
+        .await
+    }
+
+    #[transactional(organization, team, person, project, audit)]
+    async fn change_project_person(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        person: &PersonId,
+        role: Option<Role>,
+    ) -> Result<Decision<()>, CoreError> {
+        ProjectRoles {
+            organizations: organization_repository,
+            teams: team_repository,
+            people: person_repository,
+            projects: project_repository,
+            audit: audit_repository,
+        }
+        .set_person(caller, project, person, role)
+        .await
+    }
+
+    #[transactional(organization, team, person, project, audit)]
+    async fn change_project_team(
+        &self,
+        caller: &Caller,
+        project: &Identifier,
+        team: &Identifier,
+        role: Option<Role>,
+    ) -> Result<Decision<()>, CoreError> {
+        ProjectRoles {
+            organizations: organization_repository,
+            teams: team_repository,
+            people: person_repository,
+            projects: project_repository,
+            audit: audit_repository,
+        }
+        .set_team(caller, project, team, role)
+        .await
     }
 
     pub async fn create_project(
@@ -34,7 +142,7 @@ impl CaladaUseCase {
             id: creation.project.id,
             uid: creation.id,
             name: creation.project.name,
-            team: creation.team,
+            organization: creation.organization,
             role,
         })
     }
@@ -54,7 +162,7 @@ impl CaladaUseCase {
 
     async fn settle_abandoned(&self, creation: &PendingCreation) -> Result<(), CoreError> {
         let outcome = match &creation.subject {
-            Subject::Project(_) | Subject::Team(_) => {
+            Subject::Project(_) => {
                 let platform = &self.platform;
                 ProjectSpaces::outcome(platform, &creation.project.id, creation.id).await?
             }
@@ -73,14 +181,14 @@ impl CaladaUseCase {
         self.settle(creation, outcome).await.map(|_| ())
     }
 
-    #[transactional(team, quota, creation, directory, audit)]
+    #[transactional(organization, quota, creation, directory, audit)]
     async fn reserve_project(
         &self,
         caller: &Caller,
         command: CreateProject,
     ) -> Result<Decision<ReservedProject>, CoreError> {
         ProjectService {
-            teams: team_repository,
+            organizations: organization_repository,
             quotas: quota_repository,
             creations: creation_repository,
             identifiers: directory_repository,
@@ -91,7 +199,7 @@ impl CaladaUseCase {
         .await
     }
 
-    #[transactional(organization, team, project, quota, creation, audit)]
+    #[transactional(organization, project, quota, creation, audit)]
     pub(super) async fn settle(
         &self,
         creation: &PendingCreation,
@@ -99,7 +207,6 @@ impl CaladaUseCase {
     ) -> Result<Decision<()>, CoreError> {
         SettlementService {
             organizations: organization_repository,
-            teams: team_repository,
             projects: project_repository,
             quotas: quota_repository,
             creations: creation_repository,

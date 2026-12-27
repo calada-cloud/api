@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH removed AS (\n                DELETE FROM directory.members m\n                USING directory.teams t\n                WHERE t.id = m.team_id AND t.organization_id = $1 AND m.person_id = $2\n                RETURNING t.id, t.name, t.organization_id\n            )\n            SELECT r.id, r.name, o.id AS organization_id, o.name AS organization_name\n            FROM removed r\n            JOIN directory.organizations o ON o.id = r.organization_id\n            ORDER BY r.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "organization_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "organization_name",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b041709e9605ad5bf2ff2c75f94d0ba2f03fac5f32b1d6e676f4054c89255bbe"
+}

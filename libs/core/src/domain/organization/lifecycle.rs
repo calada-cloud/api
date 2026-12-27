@@ -11,23 +11,26 @@ use crate::domain::{
     directory::ports::IdentifierRepository,
     identifier::{DisplayName, Identified, Identifier},
     person::Caller,
+    project::ports::ProjectRepository,
     quota::ports::QuotaRepository,
     team::{Organization, ports::TeamRepository},
 };
 
-pub struct OrganizationLifecycle<O, T, Q, C, I, A> {
+pub struct OrganizationLifecycle<O, T, R, Q, C, I, A> {
     pub organizations: O,
     pub teams: T,
+    pub projects: R,
     pub quotas: Q,
     pub creations: C,
     pub identifiers: I,
     pub audit: A,
 }
 
-impl<O, T, Q, C, I, A> OrganizationLifecycle<O, T, Q, C, I, A>
+impl<O, T, R, Q, C, I, A> OrganizationLifecycle<O, T, R, Q, C, I, A>
 where
     O: OrganizationRepository,
     T: TeamRepository,
+    R: ProjectRepository,
     Q: QuotaRepository,
     C: CreationRepository,
     I: IdentifierRepository,
@@ -161,14 +164,12 @@ where
         organization: &Identifier,
     ) -> Result<Result<(), CoreError>, CoreError> {
         self.quotas.lock_organization(organization).await?;
-        let teams = self.teams.list().await?;
-        let has_team = teams
-            .iter()
-            .any(|team| team.organization.id == *organization);
-        if has_team || self.creations.is_founding_in(organization).await? {
-            let message = "Delete the teams of this organization first.";
+        let has_project = self.projects.exists_in(organization).await?;
+        if has_project || self.creations.is_creating_in(organization).await? {
+            let message = "Delete the projects of this organization first.";
             return Ok(Err(CoreError::NotEmpty(message.to_owned())));
         }
+        self.teams.delete_of_organization(organization).await?;
         self.quotas.delete_organization_limit(organization).await?;
         self.organizations.delete(organization).await?;
         Ok(Ok(()))

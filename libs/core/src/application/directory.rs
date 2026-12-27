@@ -22,6 +22,13 @@ impl ImportUseCase {
         for team in &directory.teams {
             directory_repository.save(team).await?;
         }
+        for entry in &directory.organizations {
+            for project in &entry.projects {
+                directory_repository
+                    .save_project(&entry.organization.id, project)
+                    .await?;
+            }
+        }
         for organization in &directory.organizations {
             directory_repository
                 .save_organization_limit(organization)

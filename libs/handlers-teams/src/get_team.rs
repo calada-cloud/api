@@ -12,7 +12,7 @@ use crate::{TeamPath, response::TeamResponse};
     params(("team" = String, Path)),
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The team, its projects and its members", body = TeamResponse),
+        (status = 200, description = "The team, its members and its projects", body = TeamResponse),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 404, description = "The team does not exist, or the caller cannot see it", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),

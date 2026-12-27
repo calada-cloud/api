@@ -16,9 +16,7 @@ fn resources(cpu: &str, memory: &str, storage: &str) -> Value {
 
 async fn with_boutique(test: impl AsyncFnOnce(Platform)) {
     with_platform(async |platform| {
-        let project = json!({"team": "produit-web", "name": "Boutique"});
-        let (status, _) = platform.post("karim", "/projects", project).await;
-        assert_eq!(status, StatusCode::CREATED);
+        platform.open_project("Boutique").await;
         platform.enlarge("boutique").await;
         test(platform).await;
     })

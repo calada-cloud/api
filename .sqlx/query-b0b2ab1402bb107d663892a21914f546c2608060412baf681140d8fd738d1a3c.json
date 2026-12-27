@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT p.id, p.uid, p.name, o.id AS organization_id, o.name AS organization_name, held.role\n            FROM directory.projects p\n            JOIN directory.organizations o ON o.id = p.organization_id\n            CROSS JOIN LATERAL directory.role_on(p.id, $1) AS held (role)\n            WHERE ($2 OR held.role IS NOT NULL) AND ($3::text IS NULL OR p.id = $3)\n            ORDER BY p.name COLLATE \"und-x-icu\", p.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "uid",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "organization_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "organization_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "role",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b0b2ab1402bb107d663892a21914f546c2608060412baf681140d8fd738d1a3c"
+}

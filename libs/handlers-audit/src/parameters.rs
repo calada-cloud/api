@@ -81,6 +81,7 @@ impl Parameters {
             errors: self.many("error", |value| known(&ERRORS, &value)),
             actions: self.many("action", |value| known(&ACTIONS, &value)),
             organizations: self.many("organization", text),
+            projects: self.many("project", text),
             teams: self.many("team", text),
             actors: self.many("actor", text),
             resources: self.many("resource", text),

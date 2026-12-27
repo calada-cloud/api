@@ -9,7 +9,7 @@ use super::Change;
 
 /// Every word that the contract allows, also the ones that this version never writes.
 pub const OUTCOMES: [&str; 3] = ["allowed", "refused", "failed"];
-pub const ACTIONS: [&str; 20] = [
+pub const ACTIONS: [&str; 23] = [
     "service.create",
     "service.restore",
     "service.update",
@@ -18,6 +18,9 @@ pub const ACTIONS: [&str; 20] = [
     "access.grant",
     "access.revoke",
     "project.create",
+    "project.delete",
+    "project_role.set",
+    "project_role.remove",
     "organization.create",
     "organization.update",
     "organization.delete",
@@ -43,6 +46,7 @@ pub const ERRORS: [&str; 15] = [
     "backup_missing",
     "limit_below_usage",
     "capacity_exceeded",
+    // Only in the entries written when a team had owners.
     "last_owner",
     "not_empty",
     "internal",
@@ -57,6 +61,7 @@ pub struct AuditFilter {
     pub errors: Vec<&'static str>,
     pub actions: Vec<&'static str>,
     pub organizations: Vec<String>,
+    pub projects: Vec<String>,
     pub teams: Vec<String>,
     pub actors: Vec<String>,
     pub resources: Vec<String>,
@@ -199,6 +204,7 @@ pub struct Facets {
     pub error: Vec<FacetValue>,
     pub action: Vec<FacetValue>,
     pub organization: Vec<FacetValue>,
+    pub project: Vec<FacetValue>,
     pub team: Vec<FacetValue>,
     pub actor: Vec<FacetValue>,
     pub resource: Vec<FacetValue>,

@@ -7,12 +7,8 @@ use calada_core::testing::Failure;
 use serde_json::{Value, json};
 use support::{Platform, with_platform};
 
-fn boutique(name: &str) -> Value {
-    json!({"team": "produit-web", "name": name})
-}
-
 async fn create(platform: &Platform, who: &str, name: &str) -> (StatusCode, Value) {
-    platform.post(who, "/projects", boutique(name)).await
+    platform.create_project(who, name).await
 }
 
 async fn names(platform: &Platform, who: &str) -> Vec<String> {
@@ -25,14 +21,13 @@ async fn names(platform: &Platform, who: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_owner_creates_a_project_and_the_team_sees_it() {
+async fn a_member_creates_a_project_that_only_they_see() {
     with_platform(async |platform| {
         let (status, project) = create(&platform, "karim", " Boutique été ").await;
         assert_eq!(status, StatusCode::CREATED);
         let expected = json!({
             "id": "boutique-ete",
             "name": "Boutique été",
-            "team": {"id": "produit-web", "name": "Produit web"},
             "organization": {"id": "exemple", "name": "Exemple"},
             "role": "owner",
         });
@@ -47,19 +42,21 @@ async fn an_owner_creates_a_project_and_the_team_sees_it() {
         create(&platform, "karim", "Atelier").await;
         create(&platform, "karim", "écran").await;
         assert_eq!(
-            names(&platform, "lea").await,
+            names(&platform, "karim").await,
             ["Atelier", "Boutique été", "écran"]
         );
-        assert_eq!(names(&platform, "paul").await.len(), 3);
+        create(&platform, "paul", "Vitrine").await;
+        assert_eq!(names(&platform, "paul").await, ["Vitrine"]);
+        assert!(names(&platform, "lea").await.is_empty());
 
-        assert_eq!(platform.audit().await.len(), 3);
+        assert_eq!(platform.audit().await.len(), 4);
         assert_eq!(
             platform.audit().await[0],
             json!({
                 "actor": "karim", "action": "project.create", "outcome": "allowed",
-                "team": "produit-web", "project": "boutique-ete", "service": null, "beneficiary": null, "error": null,
+                "team": null, "project": "boutique-ete", "service": null, "beneficiary": null, "error": null,
                 "changes": [
-                    {"path": "/team", "before": null, "after": "produit-web"},
+                    {"path": "/organization", "before": null, "after": "exemple"},
                     {"path": "/name", "before": null, "after": "Boutique été"},
                 ],
             })
@@ -70,17 +67,17 @@ async fn an_owner_creates_a_project_and_the_team_sees_it() {
 }
 
 #[tokio::test]
-async fn the_projects_of_another_team_do_not_exist() {
+async fn someone_outside_the_organization_creates_nothing_in_it() {
     with_platform(async |platform| {
         create(&platform, "karim", "Boutique").await;
         assert!(names(&platform, "samira").await.is_empty());
         assert!(names(&platform, "stranger").await.is_empty());
 
-        let (status, theirs) = create(&platform, "samira", "Autre").await;
+        let (status, theirs) = create(&platform, "stranger", "Autre").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let nowhere = json!({"team": "nowhere", "name": "Autre"});
+        let nowhere = json!({"organization": "nowhere", "name": "Autre"});
         assert_eq!(
-            platform.post("samira", "/projects", nowhere).await,
+            platform.post("stranger", "/projects", nowhere).await,
             (status, theirs)
         );
 
@@ -105,28 +102,6 @@ async fn the_infra_team_sees_and_creates_everywhere() {
             (StatusCode::CREATED, &Value::Null)
         );
         assert_eq!(names(&platform, "marc").await, ["Boutique"]);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn developers_and_viewers_do_not_create_projects() {
-    with_platform(async |platform| {
-        for who in ["lea", "paul"] {
-            let (status, body) = create(&platform, who, "Boutique").await;
-            assert_eq!(
-                (status, &body["code"]),
-                (StatusCode::FORBIDDEN, &json!("forbidden"))
-            );
-        }
-        let audit = platform.audit().await;
-        assert_eq!(audit.len(), 2);
-        assert!(
-            audit
-                .iter()
-                .all(|entry| entry["error"]["code"] == "forbidden")
-        );
-        assert_eq!(platform.cluster.labels("boutique"), None);
     })
     .await;
 }
@@ -180,15 +155,15 @@ async fn a_malformed_request_names_every_field_to_correct() {
     with_platform(async |platform| {
         for (body, paths) in [
             (
-                json!({"team": "Produit", "name": "!"}),
-                vec!["/team", "/name"],
+                json!({"organization": "Exemple", "name": "!"}),
+                vec!["/organization", "/name"],
             ),
-            (json!({"team": "produit-web"}), vec![""]),
+            (json!({"organization": "exemple"}), vec![""]),
             (
-                json!({"team": "produit-web", "name": "A", "id": "b"}),
+                json!({"organization": "exemple", "name": "A", "id": "b"}),
                 vec!["/id"],
             ),
-            (json!({"team": "produit-web", "name": 1}), vec!["/name"]),
+            (json!({"organization": "exemple", "name": 1}), vec!["/name"]),
         ] {
             let (status, answer) = platform.post("karim", "/projects", body).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -248,7 +223,7 @@ async fn an_interrupted_creation_is_settled_later_and_only_once() {
             assert_eq!(platform.audit().await.last().unwrap()["outcome"], outcome);
         }
         assert_eq!(platform.audit().await.len(), 2);
-        assert_eq!(names(&platform, "lea").await, ["Boutique"]);
+        assert_eq!(names(&platform, "karim").await, ["Boutique"]);
     })
     .await;
 }
@@ -259,7 +234,10 @@ async fn without_a_database_nothing_is_listed_nor_created() {
         platform.pool.close().await;
         for (method, body) in [
             (Method::GET, None),
-            (Method::POST, Some(boutique("Boutique"))),
+            (
+                Method::POST,
+                Some(json!({"organization": "exemple", "name": "Boutique"})),
+            ),
         ] {
             let (status, body) = platform.send("karim", method, "/projects", body).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
@@ -340,7 +318,7 @@ async fn a_project_starts_with_a_quota_that_its_organization_still_has() {
     with_platform(async |platform| {
         give_the_organization(&platform, 3000).await;
         create(&platform, "karim", "Boutique").await;
-        let (status, quota) = platform.get("paul", "/projects/boutique/quota").await;
+        let (status, quota) = platform.get("karim", "/projects/boutique/quota").await;
         assert_eq!(status, StatusCode::OK);
         let start = json!({"cpu": "2", "memory": "4Gi", "storage": "20Gi"});
         assert_eq!(quota["limit"], start);
@@ -387,7 +365,7 @@ async fn an_interrupted_project_creation_holds_its_quota_and_receives_it_later()
 
         platform.two_minutes_pass().await;
         platform.usecase.settle_abandoned_creations().await.unwrap();
-        let (_, quota) = platform.get("paul", "/projects/boutique/quota").await;
+        let (_, quota) = platform.get("karim", "/projects/boutique/quota").await;
         assert_eq!(quota["limit"]["cpu"], "2");
     })
     .await;

@@ -12,11 +12,10 @@ use crate::OrganizationMemberPath;
     params(("organization" = String, Path), ("person" = String, Path)),
     security(("bearer" = [])),
     responses(
-        (status = 204, description = "The person is not in the organization nor in its teams, and has no access of their own on its services"),
+        (status = 204, description = "The person is not in the organization nor in its teams, and has no role on its projects and no access of their own on its services"),
         (status = 401, description = "The token is missing, invalid or expired", body = ApiErrorResponse),
         (status = 403, description = "Only owners remove members, and not themselves", body = ApiErrorResponse),
-        (status = 404, description = "The organization or the person does not exist, or the caller is not in the organization", body = ApiErrorResponse),
-        (status = 409, description = "The person is the only owner of a team", body = ApiErrorResponse),
+        (status = 404, description = "The organization does not exist, or the caller is not in the organization", body = ApiErrorResponse),
         (status = 503, description = "The platform does not answer", body = ApiErrorResponse),
     )
 )]
